@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RSA Document Protector — Web Edition</title>
+  <link rel="stylesheet" href="/styles.css?v=1.3" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <rect x="9" y="10.5" width="6" height="5" rx="1" />
+            <path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-sub">RSA DOCUMENT</span>
+          <strong>PROTECTOR</strong>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-page="home">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            <polyline points="9 22 9 12 15 12 15 22" />
+          </svg>
+          <span>Beranda</span>
+        </button>
+        <button class="nav-btn" data-page="keys">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path
+              d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+          </svg>
+          <span>Generate Key</span>
+        </button>
+        <button class="nav-btn" data-page="encrypt">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span>Enkripsi PDF</span>
+        </button>
+        <button class="nav-btn" data-page="decrypt">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+          </svg>
+          <span>Dekripsi PDF</span>
+        </button>
+        <button class="nav-btn" data-page="history">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <polyline points="12 6 12 12 16 14" />
+          </svg>
+          <span>Riwayat Aktivitas</span>
+        </button>
+        <button class="nav-btn" data-page="about">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span>Tentang</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="status-dot"></span>
+        <span>RSA-3072 • AES-256-GCM</span>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-mobile-menu" class="mobile-menu-btn" aria-label="Buka Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+          <h1 id="page-title">Beranda</h1>
+        </div>
+        <div class="topbar-right">
+          <span class="badge-spec">Web Edition v1.1</span>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="content-container">
+          <!-- Toast / Alert Banner -->
+          <div id="alert-box" class="alert hidden" role="status" aria-live="polite"></div>
+
+          <!-- Page: Beranda -->
+          <section id="page-home" class="page active">
+            <div class="hero-card">
+              <div class="hero-badge">Kriptografi Hibrida Modern</div>
+              <h2>Lindungi Dokumen PDF Anda</h2>
+              <p>Enkripsi dan dekripsi dokumen sensitif menggunakan <strong>RSA-3072 OAEP</strong> dan
+                <strong>AES-256-GCM</strong> dengan verifikasi integritas otomatis.
+              </p>
+              <div class="quick-actions hero-actions">
+                <button class="btn btn-light" data-goto="keys">Buat Key Pair</button>
+                <button class="btn btn-primary-outline" data-goto="encrypt">Enkripsi PDF</button>
+                <button class="btn btn-emerald" data-goto="decrypt">Dekripsi PDF</button>
+              </div>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stat-card">
+                <span class="stat-label">Total Aktivitas</span>
+                <strong class="stat-value" id="stat-total">0</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Enkripsi Berhasil</span>
+                <strong class="stat-value text-blue" id="stat-encrypt">0</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Dekripsi Berhasil</span>
+                <strong class="stat-value text-emerald" id="stat-decrypt">0</strong>
+              </div>
+            </div>
+
+            <div class="feature-grid">
+              <div class="card">
+                <div class="card-icon blue">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </div>
+                <h3>RSA-3072 OAEP / SHA-256</h3>
+                <p class="card-desc">Membungkus kunci sesi AES-256 secara asimetris sehingga hanya pemilik private key
+                  yang dapat membukanya.</p>
+              </div>
+              <div class="card">
+                <div class="card-icon emerald">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </div>
+                <h3>AES-256-GCM + AAD</h3>
+                <p class="card-desc">Mengenkripsi isi PDF sekaligus menjamin integritas file. Format
+                  <code>.rsapdf</code> (<code>RSAPDF02</code>) kompatibel dengan versi desktop.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Page: Generate Key -->
+          <section id="page-keys" class="page">
+            <div class="card">
+              <div class="card-header">
+                <h3>Generate RSA Key Pair</h3>
+                <p class="card-desc">
+                  Buat pasangan kunci <strong>RSA-3072</strong>. Bagikan <code>rsa_public.pem</code> kepada pengirim
+                  dokumen, dan simpan <code>rsa_private.pem</code> beserta password di tempat aman.
+                </p>
+              </div>
+
+              <form id="form-keys" class="form-stack">
+                <div class="form-group">
+                  <label for="key-password">Password Private Key (minimal 8 karakter)</label>
+                  <div class="password-wrap">
+                    <input type="password" id="key-password" required minlength="8"
+                      placeholder="Masukkan password kuat..." autocomplete="new-password" />
+                    <button type="button" class="toggle-pw" data-target="key-password"
+                      aria-label="Tampilkan password"></button>
+                  </div>
+                  <div class="strength-meter" aria-live="polite">
+                    <div class="strength-track">
+                      <div id="pw-strength-bar" class="strength-fill"></div>
+                    </div>
+                    <span id="pw-strength-label" class="strength-label">Belum diisi</span>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="key-password-confirm">Konfirmasi Password</label>
+                  <div class="password-wrap">
+                    <input type="password" id="key-password-confirm" required minlength="8"
+                      placeholder="Ulangi password..." autocomplete="new-password" />
+                    <button type="button" class="toggle-pw" data-target="key-password-confirm"
+                      aria-label="Tampilkan konfirmasi password"></button>
+                  </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block" id="btn-generate-keys">
+                  Generate Key Pair
+                </button>
+              </form>
+
+              <div id="key-download-panel" class="download-panel hidden">
+                <div class="download-panel-head">
+                  <div>
+                    <h4>Pasangan Kunci Siap Diunduh</h4>
+                    <p class="card-desc">Simpan kedua file berikut sebelum meninggalkan halaman ini.</p>
+                  </div>
+                </div>
+                <div class="quick-actions">
+                  <button type="button" class="btn btn-primary" id="dl-private-btn">Unduh rsa_private.pem</button>
+                  <button type="button" class="btn btn-emerald" id="dl-public-btn">Unduh rsa_public.pem</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card info-card">
+              <h4>Catatan Keamanan PKCS#8</h4>
+              <p class="card-desc">
+                Private key dienkripsi menggunakan standar PKCS#8 dengan password Anda. Tanpa private key dan password
+                yang cocok, file <code>.rsapdf</code> tidak dapat didekripsi oleh siapa pun.
+              </p>
+            </div>
+          </section>
+
+          <!-- Page: Enkripsi PDF -->
+          <section id="page-encrypt" class="page">
+            <div class="card">
+              <div class="card-header">
+                <h3>Enkripsi PDF</h3>
+                <p class="card-desc">
+                  Pilih public key penerima (<code>.pem</code>) dan dokumen PDF (maksimal 10 MB). Hasil enkripsi akan diunduh otomatis sebagai <code>.rsapdf</code>.
+                </p>
+              </div>
+
+              <form id="form-encrypt" class="form-stack">
+                <div class="form-group">
+                  <label for="enc-pubkey">Public Key Penerima (<code>.pem</code>)</label>
+                  <label class="dropzone" for="enc-pubkey" data-dropzone="enc-pubkey">
+                    <input type="file" id="enc-pubkey" accept=".pem" required class="dropzone-input" />
+                    <div class="dropzone-body">
+                      <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                      <div class="dropzone-text">
+                        <span class="dropzone-title">Klik atau seret file <code>.pem</code> ke sini</span>
+                        <span class="dropzone-meta" id="meta-enc-pubkey">Belum ada file dipilih</span>
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="form-group">
+                  <label for="enc-pdf">Dokumen PDF (<code>.pdf</code>, maks 10 MB)</label>
+                  <label class="dropzone" for="enc-pdf" data-dropzone="enc-pdf">
+                    <input type="file" id="enc-pdf" accept=".pdf,application/pdf" required class="dropzone-input" />
+                    <div class="dropzone-body">
+                      <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                      </svg>
+                      <div class="dropzone-text">
+                        <span class="dropzone-title">Klik atau seret dokumen <code>.pdf</code> ke sini</span>
+                        <span class="dropzone-meta" id="meta-enc-pdf">Belum ada file dipilih</span>
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block" id="btn-encrypt">
+                  Mulai Enkripsi
+                </button>
+              </form>
+            </div>
+          </section>
+
+          <!-- Page: Dekripsi PDF -->
+          <section id="page-decrypt" class="page">
+            <div class="card">
+              <div class="card-header">
+                <h3>Dekripsi Dokumen</h3>
+                <p class="card-desc">
+                  Pilih private key Anda (<code>.pem</code>), file terenkripsi (<code>.rsapdf</code>), dan masukkan
+                  password private key untuk memulihkan PDF asli.
+                </p>
+              </div>
+
+              <form id="form-decrypt" class="form-stack">
+                <div class="form-group">
+                  <label for="dec-privkey">Private Key (<code>.pem</code>)</label>
+                  <label class="dropzone" for="dec-privkey" data-dropzone="dec-privkey">
+                    <input type="file" id="dec-privkey" accept=".pem" required class="dropzone-input" />
+                    <div class="dropzone-body">
+                      <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8">
+                        <path
+                          d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                      </svg>
+                      <div class="dropzone-text">
+                        <span class="dropzone-title">Klik atau seret private key <code>.pem</code> ke sini</span>
+                        <span class="dropzone-meta" id="meta-dec-privkey">Belum ada file dipilih</span>
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="form-group">
+                  <label for="dec-cipher">File Terenkripsi (<code>.rsapdf</code>)</label>
+                  <label class="dropzone" for="dec-cipher" data-dropzone="dec-cipher">
+                    <input type="file" id="dec-cipher" accept=".rsapdf" required class="dropzone-input" />
+                    <div class="dropzone-body">
+                      <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8">
+                        <rect x="3" y="11" width="18" height="11" rx="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                      </svg>
+                      <div class="dropzone-text">
+                        <span class="dropzone-title">Klik atau seret file <code>.rsapdf</code> ke sini</span>
+                        <span class="dropzone-meta" id="meta-dec-cipher">Belum ada file dipilih</span>
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="form-group">
+                  <label for="dec-password">Password Private Key</label>
+                  <div class="password-wrap">
+                    <input type="password" id="dec-password" required placeholder="Masukkan password private key..."
+                      autocomplete="current-password" />
+                    <button type="button" class="toggle-pw" data-target="dec-password"
+                      aria-label="Tampilkan password"></button>
+                  </div>
+                </div>
+
+                <button type="submit" class="btn btn-emerald btn-block" id="btn-decrypt">
+                  Mulai Dekripsi
+                </button>
+              </form>
+            </div>
+          </section>
+
+          <!-- Page: Riwayat Aktivitas -->
+          <section id="page-history" class="page">
+            <div class="card">
+              <div class="history-header">
+                <div>
+                  <h3>Riwayat Aktivitas</h3>
+                  <p class="card-desc">Log operasi kriptografi disimpan secara lokal di database SQLite server.</p>
+                </div>
+                <div class="history-actions">
+                  <input type="search" id="history-filter" class="search-input"
+                    placeholder="Cari file atau aktivitas..." aria-label="Filter riwayat" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-history">Refresh</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btn-clear-history">Hapus Riwayat</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Tanggal</th>
+                      <th>Aktivitas</th>
+                      <th>Nama File</th>
+                      <th>Status</th>
+                      <th>Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody id="history-tbody">
+                    <tr>
+                      <td colspan="5" class="empty-row">Memuat riwayat...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- Page: Tentang -->
+          <section id="page-about" class="page">
+            <div class="card">
+              <h3>Tentang RSA Document Protector</h3>
+              <p class="card-desc">Spesifikasi teknis arsitektur kriptografi yang digunakan oleh aplikasi ini.</p>
+              <ul class="spec-list">
+                <li><span>Versi</span><strong>1.1.0 (Web Edition)</strong></li>
+                <li><span>Platform</span><strong>FastAPI + Vanilla HTML/CSS/JS</strong></li>
+                <li><span>Asimetris (Key Wrap)</span><strong>RSA-3072 OAEP / SHA-256</strong></li>
+                <li><span>Simetris (Payload)</span><strong>AES-256-GCM (Authenticated)</strong></li>
+                <li><span>Format Output</span><code>.rsapdf (RSAPDF02)</code></li>
+                <li><span>Batas Ukuran PDF</span><strong>10 MB</strong></li>
+              </ul>
+              <p class="card-desc note-box">
+                Aplikasi ini dikembangkan sebagai prototipe edukasi kriptografi hibrida. Lakukan audit keamanan
+                menyeluruh sebelum digunakan di lingkungan produksi.
+              </p>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="bottom-bar">
+        RSA-3072 OAEP &nbsp;•&nbsp; AES-256-GCM &nbsp;•&nbsp; PDF maksimal 10 MB
+      </footer>
+    </div>
+  </div>
+
+  <script src="/app.js?v=1.3"></script>
+</body>
+
+</html>
