@@ -2,25 +2,68 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from urllib.parse import quote
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 import history
 from crypto_engine import (
-    decrypt_pdf_with_details,
-    encrypt_pdf_with_details,
+    MAX_CIPHER_OVERHEAD,
+    MAX_FILE_SIZE,
+    decrypt_file_with_details,
+    encrypt_file_with_details,
     generate_keypair_bytes,
     load_private_key_bytes,
     load_public_key_bytes,
+    make_encrypted_filename,
+    sanitize_filename,
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_KEY_SIZE = 64 * 1024  # 64 KB
+READ_CHUNK_SIZE = 256 * 1024  # 256 KB
 
-app = FastAPI(title="RSA Document Protector Web", version="1.1.0-web")
+app = FastAPI(title="RSA Document Protector Web", version="1.2.0-web")
+
+
+@app.middleware("http")
+async def add_static_no_cache_headers(request: Request, call_next: Any) -> Response:
+    """Ensure browser always revalidates static HTML/CSS/JS assets on refresh."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
+async def _read_upload_limited(upload: UploadFile, max_bytes: int, error_message: str) -> bytes:
+    """Read an uploaded file in chunks and reject early if it exceeds max_bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(READ_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(error_message)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _build_content_disposition(filename: str) -> str:
+    """Build a safe RFC 5987 Content-Disposition header supporting Unicode filenames."""
+    safe = sanitize_filename(filename, fallback="file")
+    ascii_fallback = safe.encode("ascii", "ignore").decode("ascii")
+    ascii_fallback = re.sub(r'["\\;\r\n]', "_", ascii_fallback).strip() or "download"
+    encoded_utf8 = quote(safe, safe="")
+    return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_utf8}"
 
 
 @app.get("/api/health")
@@ -61,6 +104,7 @@ def api_generate_keys(password: str = Form(...)) -> JSONResponse:
                 "public_pem": public_pem.decode("utf-8"),
                 "private_filename": "rsa_private.pem",
                 "public_filename": "rsa_public.pem",
+                "duration_ms": duration_ms,
             }
         )
     except ValueError as exc:
@@ -75,69 +119,97 @@ def api_generate_keys(password: str = Form(...)) -> JSONResponse:
 
 
 @app.post("/api/encrypt")
-async def api_encrypt_pdf(
+async def api_encrypt_file(
     public_key: UploadFile = File(...),
-    pdf_file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    pdf_file: UploadFile | None = File(default=None),
 ) -> Response:
-    """Encrypt an uploaded PDF using an uploaded RSA public key."""
-    pdf_name = pdf_file.filename or "document.pdf"
+    """Encrypt any uploaded file using an uploaded RSA public key into .rsaenc (RSADOC03)."""
+    target_upload = file or pdf_file
+    if target_upload is None:
+        raise HTTPException(status_code=400, detail="File yang akan dienkripsi wajib dipilih.")
+
+    file_name = sanitize_filename(target_upload.filename, fallback="document")
     started = time.perf_counter()
-    pdf_bytes = b""
+    raw_bytes = b""
     try:
-        pub_bytes = await public_key.read()
-        pdf_bytes = await pdf_file.read()
-        key = load_public_key_bytes(pub_bytes)
-        encrypted, details = encrypt_pdf_with_details(pdf_bytes, pdf_name, key)
+        pub_bytes = await _read_upload_limited(
+            public_key, MAX_KEY_SIZE, "Ukuran file public key melebihi batas wajar."
+        )
+        raw_bytes = await _read_upload_limited(
+            target_upload, MAX_FILE_SIZE, "Ukuran file harus lebih dari 0 dan maksimal 10 MB."
+        )
+
+        def _do_encrypt() -> tuple[bytes, dict[str, Any]]:
+            key = load_public_key_bytes(pub_bytes)
+            return encrypt_file_with_details(raw_bytes, file_name, key)
+
+        encrypted, details = await run_in_threadpool(_do_encrypt)
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
-        out_name = f"{Path(pdf_name).stem or 'document'}.rsapdf"
+        out_name = make_encrypted_filename(file_name)
         details["output_filename"] = out_name
         details["duration_ms"] = duration_ms
-        history.add("Enkripsi PDF", pdf_name, "Berhasil", details=details)
+        await run_in_threadpool(history.add, "Enkripsi File", file_name, "Berhasil", details)
         return Response(
             content=encrypted,
             media_type="application/octet-stream",
             headers={
-                "Content-Disposition": f'attachment; filename="{out_name}"',
-                "X-Source-Size": str(len(pdf_bytes)),
+                "Content-Disposition": _build_content_disposition(out_name),
+                "X-Source-Size": str(len(raw_bytes)),
                 "X-Output-Size": str(len(encrypted)),
+                "X-Duration-Ms": str(duration_ms),
+                "X-Format": str(details["format"]),
+                "X-Algorithm": str(details["algorithm"]),
             },
         )
     except ValueError as exc:
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
         fail_details: dict[str, Any] = {"error": str(exc), "duration_ms": duration_ms}
-        if pdf_bytes:
-            fail_details["input_size"] = len(pdf_bytes)
-        history.add("Enkripsi PDF", pdf_name, "Gagal", details=fail_details)
+        if raw_bytes:
+            fail_details["input_size"] = len(raw_bytes)
+        await run_in_threadpool(history.add, "Enkripsi File", file_name, "Gagal", fail_details)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/decrypt")
-async def api_decrypt_pdf(
+async def api_decrypt_file(
     private_key: UploadFile = File(...),
     cipher_file: UploadFile = File(...),
     password: str = Form(...),
 ) -> Response:
-    """Decrypt an uploaded .rsapdf file using an uploaded RSA private key."""
-    cipher_name = cipher_file.filename or "document.rsapdf"
+    """Decrypt an uploaded .rsaenc (RSADOC03) or legacy .rsapdf (RSAPDF02) file."""
+    cipher_name = sanitize_filename(cipher_file.filename, fallback="document.rsaenc")
     started = time.perf_counter()
     cipher_bytes = b""
     try:
-        priv_bytes = await private_key.read()
-        cipher_bytes = await cipher_file.read()
-        key = load_private_key_bytes(priv_bytes, password)
-        decrypted, details = decrypt_pdf_with_details(cipher_bytes, cipher_name, key)
+        priv_bytes = await _read_upload_limited(
+            private_key, MAX_KEY_SIZE, "Ukuran file private key melebihi batas wajar."
+        )
+        cipher_bytes = await _read_upload_limited(
+            cipher_file,
+            MAX_FILE_SIZE + MAX_CIPHER_OVERHEAD,
+            "File terenkripsi melewati batas wajar.",
+        )
+
+        def _do_decrypt() -> tuple[bytes, str, dict[str, Any]]:
+            key = load_private_key_bytes(priv_bytes, password)
+            return decrypt_file_with_details(cipher_bytes, cipher_name, key)
+
+        decrypted, restored_name, details = await run_in_threadpool(_do_decrypt)
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
-        out_name = f"{Path(cipher_name).stem or 'decrypted'}_decrypted.pdf"
-        details["output_filename"] = out_name
+        details["output_filename"] = restored_name
         details["duration_ms"] = duration_ms
-        history.add("Dekripsi PDF", cipher_name, "Berhasil", details=details)
+        await run_in_threadpool(history.add, "Dekripsi File", cipher_name, "Berhasil", details)
         return Response(
             content=decrypted,
-            media_type="application/pdf",
+            media_type=details.get("mime_type") or "application/octet-stream",
             headers={
-                "Content-Disposition": f'attachment; filename="{out_name}"',
+                "Content-Disposition": _build_content_disposition(restored_name),
                 "X-Source-Size": str(len(cipher_bytes)),
                 "X-Output-Size": str(len(decrypted)),
+                "X-Duration-Ms": str(duration_ms),
+                "X-Format": str(details["format"]),
+                "X-Algorithm": str(details["algorithm"]),
             },
         )
     except ValueError as exc:
@@ -145,14 +217,14 @@ async def api_decrypt_pdf(
         fail_details: dict[str, Any] = {"error": str(exc), "duration_ms": duration_ms}
         if cipher_bytes:
             fail_details["input_size"] = len(cipher_bytes)
-        history.add("Dekripsi PDF", cipher_name, "Gagal", details=fail_details)
+        await run_in_threadpool(history.add, "Dekripsi File", cipher_name, "Gagal", fail_details)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/history")
-def api_get_history() -> dict[str, list[dict[str, Any]]]:
-    """Return recorded activity history."""
-    return {"items": history.get_all()}
+def api_get_history() -> dict[str, Any]:
+    """Return recorded activity history and aggregate statistics."""
+    return {"items": history.get_all(), "stats": history.get_stats()}
 
 
 @app.delete("/api/history")

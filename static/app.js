@@ -1,8 +1,8 @@
 const PAGE_TITLES = {
   home: "Beranda",
   keys: "Generate Key",
-  encrypt: "Enkripsi PDF",
-  decrypt: "Dekripsi PDF",
+  encrypt: "Enkripsi File",
+  decrypt: "Dekripsi File",
   history: "Riwayat Aktivitas",
   about: "Tentang",
 };
@@ -11,6 +11,8 @@ const EYE_OPEN_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_CLOSED_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+const CLOCK_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
 
 const alertBox = document.getElementById("alert-box");
 const pageTitle = document.getElementById("page-title");
@@ -97,8 +99,15 @@ function updatePasswordStrength(pw) {
     return;
   }
 
-  let score = 0;
-  if (pw.length >= 8) score += 1;
+  if (pw.length < 8) {
+    strengthBar.style.width = "20%";
+    strengthBar.style.background = "#DC2626";
+    strengthLabel.textContent = "Terlalu Pendek (< 8)";
+    strengthLabel.style.color = "#DC2626";
+    return;
+  }
+
+  let score = 1; // >= 8 chars
   if (pw.length >= 12) score += 1;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
   if (/\d/.test(pw)) score += 1;
@@ -120,8 +129,8 @@ function updatePasswordStrength(pw) {
 
 keyPwInput.addEventListener("input", () => updatePasswordStrength(keyPwInput.value));
 
-const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
-const MAX_CIPHER_BYTES = MAX_PDF_BYTES + 1024;
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_CIPHER_BYTES = MAX_FILE_BYTES + 8192;
 
 // Dropzones
 function formatFileSize(bytes) {
@@ -131,7 +140,7 @@ function formatFileSize(bytes) {
 }
 
 function getFileSizeLimit(inputId) {
-  if (inputId === "enc-pdf") return MAX_PDF_BYTES;
+  if (inputId === "enc-file") return MAX_FILE_BYTES;
   if (inputId === "dec-cipher") return MAX_CIPHER_BYTES;
   return null;
 }
@@ -223,8 +232,103 @@ function triggerDownload(blob, filename) {
 
 function parseFilename(disposition, fallback) {
   if (!disposition) return fallback;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;\s]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      // Fallback ke parameter filename biasa
+    }
+  }
   const match = disposition.match(/filename="([^"]+)"/i);
   return match ? match[1] : fallback;
+}
+
+function formatDuration(ms) {
+  const num = Number(ms);
+  if (!Number.isFinite(num) || num < 0) return "-";
+  if (num >= 1000) {
+    return `${(num / 1000).toFixed(2)} dtk (${num.toFixed(1)} ms)`;
+  }
+  return `${num.toFixed(1)} ms`;
+}
+
+function parseNumericHeader(headers, name, fallback) {
+  const raw = headers.get(name);
+  if (raw === null || raw === "") return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function hideProcessResult(panelId) {
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+  panel.classList.add("hidden");
+  panel.innerHTML = "";
+}
+
+function renderProcessResult(panelId, info) {
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+
+  const badgeVariant = info.mode === "decrypt" ? "emerald" : "";
+  const diff = info.outputSize - info.inputSize;
+  const diffClass = diff >= 0 ? "is-plus" : "is-minus";
+  const diffNote = diff >= 0 ? "Overhead header, metadata & tag" : "Header, metadata & tag dilepas";
+  const durationLabel = formatDuration(info.durationMs);
+
+  const metaItems = [
+    buildDetailItem("Waktu Pemrosesan", `<strong>${escapeHtml(durationLabel)}</strong>`),
+    buildDetailItem("File Input", `<code>${escapeHtml(info.inputName)}</code>`),
+    buildDetailItem("File Hasil", `<code>${escapeHtml(info.outputName)}</code>`),
+  ];
+  if (info.format) {
+    metaItems.push(buildDetailItem("Format / Magic", `<code>${escapeHtml(info.format)}</code>`));
+  }
+  if (info.algorithm) {
+    metaItems.push(buildDetailItem("Algoritma", escapeHtml(info.algorithm)));
+  }
+
+  panel.innerHTML = `
+    <div class="process-result-head">
+      <span class="process-result-title">${escapeHtml(info.title)}</span>
+      <span class="duration-badge ${badgeVariant}">
+        ${CLOCK_SVG}
+        <span>Waktu Proses: ${escapeHtml(durationLabel)}</span>
+      </span>
+    </div>
+    <div class="size-flow">
+      <div class="size-flow-item">
+        <span class="size-flow-label">Ukuran Awal</span>
+        <span class="size-flow-value">${escapeHtml(formatSizeWithBytes(info.inputSize))}</span>
+      </div>
+      <span class="size-flow-arrow" aria-hidden="true">→</span>
+      <div class="size-flow-item">
+        <span class="size-flow-label">Ukuran Hasil</span>
+        <span class="size-flow-value">${escapeHtml(formatSizeWithBytes(info.outputSize))}</span>
+      </div>
+      <span class="size-diff-badge ${diffClass}" title="${escapeHtml(diffNote)}">
+        ${escapeHtml(formatSizeDiff(diff))}
+      </span>
+    </div>
+    <div class="detail-grid">${metaItems.join("")}</div>
+  `;
+  panel.classList.remove("hidden");
+}
+
+function extractApiError(errData, fallback) {
+  const detail = errData && errData.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((item) => {
+        const loc = Array.isArray(item.loc) ? item.loc.slice(1).join(".") : "";
+        return loc ? `${loc}: ${item.msg}` : item.msg;
+      })
+      .filter(Boolean)
+      .join("; ");
+  }
+  return fallback;
 }
 
 // Home Stats
@@ -233,13 +337,19 @@ async function loadHomeStats() {
     const res = await fetch("/api/history");
     if (!res.ok) return;
     const data = await res.json();
+    if (data.stats) {
+      document.getElementById("stat-total").textContent = data.stats.total ?? 0;
+      document.getElementById("stat-encrypt").textContent = data.stats.encrypt_ok ?? 0;
+      document.getElementById("stat-decrypt").textContent = data.stats.decrypt_ok ?? 0;
+      return;
+    }
     const items = data.items || [];
     document.getElementById("stat-total").textContent = items.length;
     document.getElementById("stat-encrypt").textContent = items.filter(
-      (i) => i.action === "Enkripsi PDF" && i.status === "Berhasil"
+      (i) => (i.action === "Enkripsi File" || i.action === "Enkripsi PDF") && i.status === "Berhasil"
     ).length;
     document.getElementById("stat-decrypt").textContent = items.filter(
-      (i) => i.action === "Dekripsi PDF" && i.status === "Berhasil"
+      (i) => (i.action === "Dekripsi File" || i.action === "Dekripsi PDF") && i.status === "Berhasil"
     ).length;
   } catch {
     // Abaikan jika server sedang tidak terjangkau
@@ -264,18 +374,33 @@ document.getElementById("form-keys").addEventListener("submit", async (e) => {
 
   const btn = document.getElementById("btn-generate-keys");
   setButtonLoading(btn, true, "Membuat RSA-3072 Key Pair...");
+  const clientStart = performance.now();
 
   try {
     const formData = new FormData();
     formData.append("password", pw);
 
     const res = await fetch("/api/keys/generate", { method: "POST", body: formData });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Gagal membuat key pair.");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(extractApiError(data, "Gagal membuat key pair."));
+
+    const durationMs =
+      typeof data.duration_ms === "number"
+        ? data.duration_ms
+        : Math.round((performance.now() - clientStart) * 10) / 10;
+    const durationLabel = formatDuration(durationMs);
 
     generatedKeys = data;
+    const keyDurationBadge = document.getElementById("key-duration-badge");
+    if (keyDurationBadge) {
+      keyDurationBadge.innerHTML = `${CLOCK_SVG}<span>Waktu Proses: ${escapeHtml(durationLabel)}</span>`;
+      keyDurationBadge.classList.remove("hidden");
+    }
     document.getElementById("key-download-panel").classList.remove("hidden");
-    showAlert("Pasangan kunci RSA-3072 berhasil dibuat! Silakan unduh kedua file kunci.", "success");
+    showAlert(
+      `Pasangan kunci RSA-3072 berhasil dibuat dalam ${durationLabel}! Silakan unduh kedua file kunci.`,
+      "success"
+    );
   } catch (err) {
     showAlert(err.message, "error");
   } finally {
@@ -299,40 +424,63 @@ document.getElementById("dl-public-btn").addEventListener("click", () => {
   );
 });
 
-// Enkripsi PDF
+// Enkripsi File
 document.getElementById("form-encrypt").addEventListener("submit", async (e) => {
   e.preventDefault();
   clearAlert();
 
   const pubFile = document.getElementById("enc-pubkey").files[0];
-  const pdfInput = document.getElementById("enc-pdf");
-  const pdfFile = pdfInput.files[0];
-  if (!pubFile || !pdfFile) {
-    showAlert("Lengkapi pilihan public key dan file PDF.", "error");
+  const fileInput = document.getElementById("enc-file");
+  const targetFile = fileInput.files[0];
+  if (!pubFile || !targetFile) {
+    showAlert("Lengkapi pilihan public key dan file yang akan dienkripsi.", "error");
     return;
   }
-  if (!validateSelectedFile(pdfInput, pdfFile)) {
+  if (!validateSelectedFile(fileInput, targetFile)) {
     return;
   }
 
   const btn = document.getElementById("btn-encrypt");
+  hideProcessResult("encrypt-result-panel");
   setButtonLoading(btn, true, "Mengenkripsi...");
+  const clientStart = performance.now();
 
   try {
     const formData = new FormData();
     formData.append("public_key", pubFile);
-    formData.append("pdf_file", pdfFile);
+    formData.append("file", targetFile);
 
     const res = await fetch("/api/encrypt", { method: "POST", body: formData });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || "Enkripsi gagal.");
+      throw new Error(extractApiError(errData, "Enkripsi gagal."));
     }
 
     const blob = await res.blob();
-    const outName = parseFilename(res.headers.get("Content-Disposition"), "document.rsapdf");
+    const fallbackDuration = Math.round((performance.now() - clientStart) * 10) / 10;
+    const durationMs = parseNumericHeader(res.headers, "X-Duration-Ms", fallbackDuration);
+    const inputSize = parseNumericHeader(res.headers, "X-Source-Size", targetFile.size);
+    const outputSize = parseNumericHeader(res.headers, "X-Output-Size", blob.size);
+    const format = res.headers.get("X-Format") || "RSADOC03";
+    const algorithm = res.headers.get("X-Algorithm") || "RSA-3072 OAEP (SHA-256) + AES-256-GCM";
+    const outName = parseFilename(res.headers.get("Content-Disposition"), "document.rsaenc");
+
     triggerDownload(blob, outName);
-    showAlert(`Enkripsi selesai (${formatFileSize(blob.size)}). File ${outName} diunduh.`, "success");
+    renderProcessResult("encrypt-result-panel", {
+      mode: "encrypt",
+      title: "Ringkasan Hasil Enkripsi",
+      durationMs,
+      inputName: targetFile.name,
+      outputName: outName,
+      inputSize,
+      outputSize,
+      format,
+      algorithm,
+    });
+    showAlert(
+      `Enkripsi selesai dalam ${formatDuration(durationMs)} (${formatFileSize(outputSize)}). File ${outName} diunduh.`,
+      "success"
+    );
   } catch (err) {
     showAlert(err.message, "error");
   } finally {
@@ -340,7 +488,7 @@ document.getElementById("form-encrypt").addEventListener("submit", async (e) => 
   }
 });
 
-// Dekripsi PDF
+// Dekripsi File
 document.getElementById("form-decrypt").addEventListener("submit", async (e) => {
   e.preventDefault();
   clearAlert();
@@ -350,7 +498,7 @@ document.getElementById("form-decrypt").addEventListener("submit", async (e) => 
   const cipherFile = cipherInput.files[0];
   const password = document.getElementById("dec-password").value;
   if (!privFile || !cipherFile || !password) {
-    showAlert("Lengkapi private key, file .rsapdf, dan password.", "error");
+    showAlert("Lengkapi private key, file terenkripsi (.rsaenc/.rsapdf), dan password.", "error");
     return;
   }
   if (!validateSelectedFile(cipherInput, cipherFile)) {
@@ -358,7 +506,9 @@ document.getElementById("form-decrypt").addEventListener("submit", async (e) => 
   }
 
   const btn = document.getElementById("btn-decrypt");
+  hideProcessResult("decrypt-result-panel");
   setButtonLoading(btn, true, "Mendekripsi...");
+  const clientStart = performance.now();
 
   try {
     const formData = new FormData();
@@ -369,13 +519,34 @@ document.getElementById("form-decrypt").addEventListener("submit", async (e) => 
     const res = await fetch("/api/decrypt", { method: "POST", body: formData });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || "Dekripsi gagal.");
+      throw new Error(extractApiError(errData, "Dekripsi gagal."));
     }
 
     const blob = await res.blob();
-    const outName = parseFilename(res.headers.get("Content-Disposition"), "decrypted.pdf");
+    const fallbackDuration = Math.round((performance.now() - clientStart) * 10) / 10;
+    const durationMs = parseNumericHeader(res.headers, "X-Duration-Ms", fallbackDuration);
+    const inputSize = parseNumericHeader(res.headers, "X-Source-Size", cipherFile.size);
+    const outputSize = parseNumericHeader(res.headers, "X-Output-Size", blob.size);
+    const format = res.headers.get("X-Format") || "";
+    const algorithm = res.headers.get("X-Algorithm") || "RSA-3072 OAEP (SHA-256) + AES-256-GCM";
+    const outName = parseFilename(res.headers.get("Content-Disposition"), "decrypted.bin");
+
     triggerDownload(blob, outName);
-    showAlert(`Dekripsi selesai (${formatFileSize(blob.size)}). File ${outName} diunduh.`, "success");
+    renderProcessResult("decrypt-result-panel", {
+      mode: "decrypt",
+      title: "Ringkasan Hasil Dekripsi",
+      durationMs,
+      inputName: cipherFile.name,
+      outputName: outName,
+      inputSize,
+      outputSize,
+      format,
+      algorithm,
+    });
+    showAlert(
+      `Dekripsi selesai dalam ${formatDuration(durationMs)} (${formatFileSize(outputSize)}). File ${outName} dipulihkan & diunduh.`,
+      "success"
+    );
   } catch (err) {
     showAlert(err.message, "error");
   } finally {
@@ -425,7 +596,7 @@ function renderHistoryDetailContent(item) {
   if (hasSizeFlow) {
     const diff = typeof details.size_diff === "number" ? details.size_diff : details.output_size - details.input_size;
     const diffClass = diff >= 0 ? "is-plus" : "is-minus";
-    const diffNote = diff >= 0 ? "Overhead header & tag" : "Header & tag dilepas";
+    const diffNote = diff >= 0 ? "Overhead header, metadata & tag" : "Header, metadata & tag dilepas";
     sections.push(`
       <div class="size-flow">
         <div class="size-flow-item">
@@ -448,6 +619,9 @@ function renderHistoryDetailContent(item) {
   if (details.output_filename) {
     metaItems.push(buildDetailItem("File Output", `<code>${escapeHtml(details.output_filename)}</code>`));
   }
+  if (details.file_type) {
+    metaItems.push(buildDetailItem("Tipe File Asli", `<code>${escapeHtml(details.file_type)}</code>`));
+  }
   if (!hasSizeFlow && typeof details.input_size === "number") {
     metaItems.push(buildDetailItem("Ukuran Input", escapeHtml(formatSizeWithBytes(details.input_size))));
   }
@@ -455,7 +629,7 @@ function renderHistoryDetailContent(item) {
     metaItems.push(buildDetailItem("Total Ukuran Output", escapeHtml(formatSizeWithBytes(details.output_size))));
   }
   if (typeof details.duration_ms === "number") {
-    metaItems.push(buildDetailItem("Durasi Proses", `${escapeHtml(details.duration_ms)} ms`));
+    metaItems.push(buildDetailItem("Durasi Proses", escapeHtml(formatDuration(details.duration_ms))));
   }
   if (details.algorithm) {
     metaItems.push(buildDetailItem("Algoritma", escapeHtml(details.algorithm)));
@@ -464,10 +638,14 @@ function renderHistoryDetailContent(item) {
     metaItems.push(buildDetailItem("Format / Magic", `<code>${escapeHtml(details.format)}</code>`));
   }
   if (typeof details.wrapped_key_bytes === "number") {
+    const metaSuffix =
+      typeof details.metadata_bytes === "number" && details.metadata_bytes > 0
+        ? ` + Metadata ${escapeHtml(details.metadata_bytes)} B`
+        : "";
     metaItems.push(
       buildDetailItem(
         "Struktur Header & Tag",
-        `Header ${escapeHtml(details.header_size)} B (Wrapped Key ${escapeHtml(details.wrapped_key_bytes)} B + Nonce ${escapeHtml(details.nonce_bytes)} B) + GCM Tag ${escapeHtml(details.tag_bytes)} B`
+        `Header ${escapeHtml(details.header_size)} B (Wrapped Key ${escapeHtml(details.wrapped_key_bytes)} B + Nonce ${escapeHtml(details.nonce_bytes)} B)${metaSuffix} + GCM Tag ${escapeHtml(details.tag_bytes)} B`
       )
     );
   }
@@ -597,7 +775,8 @@ document.getElementById("btn-refresh-history").addEventListener("click", loadHis
 document.getElementById("btn-clear-history").addEventListener("click", async () => {
   if (!confirm("Hapus semua riwayat aktivitas?")) return;
   try {
-    await fetch("/api/history", { method: "DELETE" });
+    const res = await fetch("/api/history", { method: "DELETE" });
+    if (!res.ok) throw new Error("Gagal menghapus riwayat.");
     expandedHistoryIds.clear();
     showAlert("Riwayat aktivitas berhasil dihapus.", "success");
     loadHistory();

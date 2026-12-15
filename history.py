@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -42,11 +43,12 @@ def add(
     """Record an activity entry with optional non-sensitive process details."""
     timestamp = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     details_json = json.dumps(details, ensure_ascii=False) if details else None
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO activity(at, action, filename, status, details) VALUES(?, ?, ?, ?, ?)",
-            (timestamp, action, filename or "-", status, details_json),
-        )
+    with closing(connect()) as conn:
+        with conn:
+            conn.execute(
+                "INSERT INTO activity(at, action, filename, status, details) VALUES(?, ?, ?, ?, ?)",
+                (timestamp, action, filename or "-", status, details_json),
+            )
 
 
 def _parse_details(raw: str | None) -> dict[str, Any] | None:
@@ -61,7 +63,7 @@ def _parse_details(raw: str | None) -> dict[str, Any] | None:
 
 def get_all() -> list[dict[str, Any]]:
     """Return the latest 100 activity records."""
-    with connect() as conn:
+    with closing(connect()) as conn:
         rows = conn.execute(
             "SELECT id, at, action, filename, status, details FROM activity ORDER BY id DESC LIMIT 100"
         ).fetchall()
@@ -78,7 +80,25 @@ def get_all() -> list[dict[str, Any]]:
     ]
 
 
+def get_stats() -> dict[str, int]:
+    """Return aggregate activity counts across the full history table."""
+    with closing(connect()) as conn:
+        row = conn.execute(
+            "SELECT "
+            "COUNT(*), "
+            "SUM(CASE WHEN action IN ('Enkripsi File', 'Enkripsi PDF') AND status = 'Berhasil' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN action IN ('Dekripsi File', 'Dekripsi PDF') AND status = 'Berhasil' THEN 1 ELSE 0 END) "
+            "FROM activity"
+        ).fetchone()
+    return {
+        "total": int(row[0] or 0),
+        "encrypt_ok": int(row[1] or 0),
+        "decrypt_ok": int(row[2] or 0),
+    }
+
+
 def clear() -> None:
     """Delete all activity records."""
-    with connect() as conn:
-        conn.execute("DELETE FROM activity")
+    with closing(connect()) as conn:
+        with conn:
+            conn.execute("DELETE FROM activity")

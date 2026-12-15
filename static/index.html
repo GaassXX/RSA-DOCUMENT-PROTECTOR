@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RSA Document Protector — Web Edition</title>
-  <link rel="stylesheet" href="/styles.css?v=1.3" />
+  <link rel="stylesheet" href="/styles.css?v=1.7" />
 </head>
 
 <body>
@@ -52,7 +52,7 @@
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
-          <span>Enkripsi PDF</span>
+          <span>Enkripsi File</span>
         </button>
         <button class="nav-btn" data-page="decrypt">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -60,7 +60,7 @@
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
             <path d="M7 11V7a5 5 0 0 1 9.9-1" />
           </svg>
-          <span>Dekripsi PDF</span>
+          <span>Dekripsi File</span>
         </button>
         <button class="nav-btn" data-page="history">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -102,7 +102,7 @@
           <h1 id="page-title">Beranda</h1>
         </div>
         <div class="topbar-right">
-          <span class="badge-spec">Web Edition v1.1</span>
+          <span class="badge-spec">Web Edition v1.2</span>
         </div>
       </header>
 
@@ -115,14 +115,16 @@
           <section id="page-home" class="page active">
             <div class="hero-card">
               <div class="hero-badge">Kriptografi Hibrida Modern</div>
-              <h2>Lindungi Dokumen PDF Anda</h2>
-              <p>Enkripsi dan dekripsi dokumen sensitif menggunakan <strong>RSA-3072 OAEP</strong> dan
-                <strong>AES-256-GCM</strong> dengan verifikasi integritas otomatis.
+              <h2>Lindungi Dokumen &amp; File Anda</h2>
+              <p>Enkripsi dan dekripsi semua jenis file pada level biner — dokumen (<strong>PDF, DOCX, XLSX, PPTX, TXT,
+                  CSV</strong>), gambar (<strong>JPG/JPEG, PNG, WEBP, GIF, SVG, BMP</strong>), hingga arsip &amp; data
+                (<strong>ZIP, RAR, 7Z, JSON</strong>, dll. maks. <strong>10 MB</strong>) — menggunakan
+                <strong>RSA-3072 OAEP</strong> dan <strong>AES-256-GCM</strong> dengan verifikasi integritas otomatis.
               </p>
               <div class="quick-actions hero-actions">
                 <button class="btn btn-light" data-goto="keys">Buat Key Pair</button>
-                <button class="btn btn-primary-outline" data-goto="encrypt">Enkripsi PDF</button>
-                <button class="btn btn-emerald" data-goto="decrypt">Dekripsi PDF</button>
+                <button class="btn btn-primary-outline" data-goto="encrypt">Enkripsi File</button>
+                <button class="btn btn-emerald" data-goto="decrypt">Dekripsi File</button>
               </div>
             </div>
 
@@ -160,10 +162,54 @@
                     <path d="m9 12 2 2 4-4" />
                   </svg>
                 </div>
-                <h3>AES-256-GCM + AAD</h3>
-                <p class="card-desc">Mengenkripsi isi PDF sekaligus menjamin integritas file. Format
-                  <code>.rsapdf</code> (<code>RSAPDF02</code>) kompatibel dengan versi desktop.
+                <h3>AES-256-GCM + AAD (Semua File)</h3>
+                <p class="card-desc">Mengenkripsi isi serta nama file asli dalam format <code>.rsaenc</code>
+                  (<code>RSADOC03</code>), dan tetap kompatibel penuh untuk mendekripsi <code>.rsapdf</code>
+                  (<code>RSAPDF02</code>).
                 </p>
+              </div>
+            </div>
+
+            <div class="card formats-card">
+              <div class="formats-head">
+                <div>
+                  <h3>Jenis &amp; Format File yang Didukung</h3>
+                  <p class="card-desc">
+                    Enkripsi bekerja pada level byte biner murni sehingga mendukung seluruh ekstensi file (ukuran 1 B –
+                    10 MB) dan memulihkan nama serta ekstensi aslinya secara otomatis saat dekripsi.
+                  </p>
+                </div>
+                <span class="badge-spec">Semua Format • Maks 10 MB</span>
+              </div>
+
+              <div class="formats-grid">
+                <div class="format-group">
+                  <span class="format-group-title">Dokumen &amp; Kantor</span>
+                  <div class="format-chips">
+                    <code>.pdf</code><code>.doc</code><code>.docx</code><code>.xls</code><code>.xlsx</code><code>.ppt</code><code>.pptx</code><code>.odt</code><code>.rtf</code><code>.txt</code><code>.csv</code><code>.md</code>
+                  </div>
+                </div>
+
+                <div class="format-group">
+                  <span class="format-group-title">Gambar &amp; Desain</span>
+                  <div class="format-chips">
+                    <code>.jpg</code><code>.jpeg</code><code>.png</code><code>.webp</code><code>.gif</code><code>.svg</code><code>.bmp</code><code>.tiff</code><code>.heic</code><code>.ico</code>
+                  </div>
+                </div>
+
+                <div class="format-group">
+                  <span class="format-group-title">Arsip &amp; Kompresi</span>
+                  <div class="format-chips">
+                    <code>.zip</code><code>.rar</code><code>.7z</code><code>.tar</code><code>.gz</code>
+                  </div>
+                </div>
+
+                <div class="format-group">
+                  <span class="format-group-title">Data, Kode &amp; Media</span>
+                  <div class="format-chips">
+                    <code>.json</code><code>.xml</code><code>.sql</code><code>.py</code><code>.js</code><code>.mp3</code><code>.wav</code><code>.mp4</code><code>tanpa ekstensi</code>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
@@ -175,7 +221,7 @@
                 <h3>Generate RSA Key Pair</h3>
                 <p class="card-desc">
                   Buat pasangan kunci <strong>RSA-3072</strong>. Bagikan <code>rsa_public.pem</code> kepada pengirim
-                  dokumen, dan simpan <code>rsa_private.pem</code> beserta password di tempat aman.
+                  file, dan simpan <code>rsa_private.pem</code> beserta password di tempat aman.
                 </p>
               </div>
 
@@ -217,6 +263,7 @@
                     <h4>Pasangan Kunci Siap Diunduh</h4>
                     <p class="card-desc">Simpan kedua file berikut sebelum meninggalkan halaman ini.</p>
                   </div>
+                  <span id="key-duration-badge" class="duration-badge emerald hidden"></span>
                 </div>
                 <div class="quick-actions">
                   <button type="button" class="btn btn-primary" id="dl-private-btn">Unduh rsa_private.pem</button>
@@ -229,18 +276,24 @@
               <h4>Catatan Keamanan PKCS#8</h4>
               <p class="card-desc">
                 Private key dienkripsi menggunakan standar PKCS#8 dengan password Anda. Tanpa private key dan password
-                yang cocok, file <code>.rsapdf</code> tidak dapat didekripsi oleh siapa pun.
+                yang cocok, file <code>.rsaenc</code> maupun <code>.rsapdf</code> tidak dapat didekripsi oleh siapa pun.
               </p>
             </div>
           </section>
 
-          <!-- Page: Enkripsi PDF -->
+          <!-- Page: Enkripsi File -->
           <section id="page-encrypt" class="page">
             <div class="card">
               <div class="card-header">
-                <h3>Enkripsi PDF</h3>
+                <h3>Enkripsi File</h3>
                 <p class="card-desc">
-                  Pilih public key penerima (<code>.pem</code>) dan dokumen PDF (maksimal 10 MB). Hasil enkripsi akan diunduh otomatis sebagai <code>.rsapdf</code>.
+                  Pilih public key penerima (<code>.pem</code>) dan file apa pun yang ingin dilindungi (maksimal
+                  <strong>10 MB</strong>) — mendukung semua format dokumen (<code>.pdf</code>, <code>.docx</code>,
+                  <code>.xlsx</code>, <code>.pptx</code>, <code>.txt</code>, <code>.csv</code>), gambar
+                  (<code>.jpg</code>, <code>.jpeg</code>, <code>.png</code>, <code>.webp</code>, <code>.gif</code>,
+                  <code>.svg</code>, <code>.bmp</code>, <code>.heic</code>), arsip (<code>.zip</code>,
+                  <code>.rar</code>, <code>.7z</code>), maupun format lainnya. Hasil enkripsi diunduh otomatis sebagai
+                  <code>.rsaenc</code> dengan nama &amp; ekstensi asli tersimpan terenkripsi di dalamnya.
                 </p>
               </div>
 
@@ -265,9 +318,9 @@
                 </div>
 
                 <div class="form-group">
-                  <label for="enc-pdf">Dokumen PDF (<code>.pdf</code>, maks 10 MB)</label>
-                  <label class="dropzone" for="enc-pdf" data-dropzone="enc-pdf">
-                    <input type="file" id="enc-pdf" accept=".pdf,application/pdf" required class="dropzone-input" />
+                  <label for="enc-file">File yang Akan Dienkripsi (semua format, maks 10 MB)</label>
+                  <label class="dropzone" for="enc-file" data-dropzone="enc-file">
+                    <input type="file" id="enc-file" required class="dropzone-input" />
                     <div class="dropzone-body">
                       <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                         stroke-width="1.8">
@@ -275,28 +328,35 @@
                         <polyline points="14 2 14 8 20 8" />
                       </svg>
                       <div class="dropzone-text">
-                        <span class="dropzone-title">Klik atau seret dokumen <code>.pdf</code> ke sini</span>
-                        <span class="dropzone-meta" id="meta-enc-pdf">Belum ada file dipilih</span>
+                        <span class="dropzone-title">Klik atau seret file apa pun ke sini</span>
+                        <span class="dropzone-meta" id="meta-enc-file">Belum ada file dipilih</span>
                       </div>
                     </div>
                   </label>
+                  <span class="field-hint">
+                    Mendukung seluruh ekstensi: Dokumen (PDF, DOCX, XLSX, PPTX, TXT, CSV), Gambar (JPG, JPEG, PNG, WEBP,
+                    GIF, SVG, BMP, TIFF, HEIC), Arsip (ZIP, RAR, 7Z), Data/Media, hingga file tanpa ekstensi.
+                  </span>
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-block" id="btn-encrypt">
                   Mulai Enkripsi
                 </button>
               </form>
+
+              <div id="encrypt-result-panel" class="process-result is-encrypt hidden" aria-live="polite"></div>
             </div>
           </section>
 
-          <!-- Page: Dekripsi PDF -->
+          <!-- Page: Dekripsi File -->
           <section id="page-decrypt" class="page">
             <div class="card">
               <div class="card-header">
-                <h3>Dekripsi Dokumen</h3>
+                <h3>Dekripsi File</h3>
                 <p class="card-desc">
-                  Pilih private key Anda (<code>.pem</code>), file terenkripsi (<code>.rsapdf</code>), dan masukkan
-                  password private key untuk memulihkan PDF asli.
+                  Pilih private key Anda (<code>.pem</code>), file terenkripsi (<code>.rsaenc</code> atau
+                  <code>.rsapdf</code> lama), dan masukkan password private key. Nama &amp; ekstensi asli file akan
+                  dipulihkan otomatis.
                 </p>
               </div>
 
@@ -320,9 +380,9 @@
                 </div>
 
                 <div class="form-group">
-                  <label for="dec-cipher">File Terenkripsi (<code>.rsapdf</code>)</label>
+                  <label for="dec-cipher">File Terenkripsi (<code>.rsaenc</code> / <code>.rsapdf</code>)</label>
                   <label class="dropzone" for="dec-cipher" data-dropzone="dec-cipher">
-                    <input type="file" id="dec-cipher" accept=".rsapdf" required class="dropzone-input" />
+                    <input type="file" id="dec-cipher" accept=".rsaenc,.rsapdf" required class="dropzone-input" />
                     <div class="dropzone-body">
                       <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                         stroke-width="1.8">
@@ -330,7 +390,7 @@
                         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                       </svg>
                       <div class="dropzone-text">
-                        <span class="dropzone-title">Klik atau seret file <code>.rsapdf</code> ke sini</span>
+                        <span class="dropzone-title">Klik atau seret file <code>.rsaenc</code> atau <code>.rsapdf</code> ke sini</span>
                         <span class="dropzone-meta" id="meta-dec-cipher">Belum ada file dipilih</span>
                       </div>
                     </div>
@@ -351,6 +411,8 @@
                   Mulai Dekripsi
                 </button>
               </form>
+
+              <div id="decrypt-result-panel" class="process-result is-decrypt hidden" aria-live="polite"></div>
             </div>
           </section>
 
@@ -397,12 +459,17 @@
               <h3>Tentang RSA Document Protector</h3>
               <p class="card-desc">Spesifikasi teknis arsitektur kriptografi yang digunakan oleh aplikasi ini.</p>
               <ul class="spec-list">
-                <li><span>Versi</span><strong>1.1.0 (Web Edition)</strong></li>
+                <li><span>Versi</span><strong>1.2.0 (Web Edition)</strong></li>
                 <li><span>Platform</span><strong>FastAPI + Vanilla HTML/CSS/JS</strong></li>
                 <li><span>Asimetris (Key Wrap)</span><strong>RSA-3072 OAEP / SHA-256</strong></li>
                 <li><span>Simetris (Payload)</span><strong>AES-256-GCM (Authenticated)</strong></li>
-                <li><span>Format Output</span><code>.rsapdf (RSAPDF02)</code></li>
-                <li><span>Batas Ukuran PDF</span><strong>10 MB</strong></li>
+                <li>
+                  <span>Jenis File Didukung</span>
+                  <strong>Semua format: Dokumen (PDF, DOCX, XLSX, PPTX, TXT, CSV), Gambar (JPG/JPEG, PNG, WEBP, GIF,
+                    SVG, BMP, TIFF, HEIC), Arsip (ZIP, RAR, 7Z), Data &amp; Media</strong>
+                </li>
+                <li><span>Format Output</span><code>.rsaenc (RSADOC03)</code> &amp; kompatibel <code>.rsapdf (RSAPDF02)</code></li>
+                <li><span>Batas Ukuran File</span><strong>10 MB</strong></li>
               </ul>
               <p class="card-desc note-box">
                 Aplikasi ini dikembangkan sebagai prototipe edukasi kriptografi hibrida. Lakukan audit keamanan
@@ -414,12 +481,12 @@
       </main>
 
       <footer class="bottom-bar">
-        RSA-3072 OAEP &nbsp;•&nbsp; AES-256-GCM &nbsp;•&nbsp; PDF maksimal 10 MB
+        RSA-3072 OAEP &nbsp;•&nbsp; AES-256-GCM &nbsp;•&nbsp; Semua jenis file (maks 10 MB)
       </footer>
     </div>
   </div>
 
-  <script src="/app.js?v=1.3"></script>
+  <script src="/app.js?v=1.7"></script>
 </body>
 
 </html>

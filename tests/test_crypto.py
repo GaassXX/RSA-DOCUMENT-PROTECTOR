@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 import pytest
 from fastapi.testclient import TestClient
 
 import app as web_app
 from crypto_engine import (
     MAGIC,
+    MAGIC_FILE,
     MAX_FILE_SIZE,
+    decrypt_file_bytes,
     decrypt_pdf_bytes,
+    encrypt_file_bytes,
     encrypt_pdf_bytes,
     generate_keypair_bytes,
     load_private_key_bytes,
@@ -17,6 +22,12 @@ from crypto_engine import (
 )
 
 SAMPLE_PDF = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+SAMPLE_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
+SAMPLE_JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+SAMPLE_WEBP = b"RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00"
+SAMPLE_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>'
+SAMPLE_DOCX = b"PK\x03\x04\x14\x00\x06\x00fake-docx-zip-payload-content"
+SAMPLE_TXT = "Catatan rahasia kriptografi — uji UTF-8!".encode("utf-8")
 
 
 @pytest.fixture()
@@ -27,15 +38,22 @@ def temp_history_db(tmp_path, monkeypatch):
     return db_file
 
 
+@pytest.fixture(scope="module")
+def sample_keypair():
+    """Reuse one RSA-3072 key pair across unit tests to keep test suite fast."""
+    priv_pem, pub_pem = generate_keypair_bytes("supersecret123")
+    pub_key = load_public_key_bytes(pub_pem)
+    priv_key = load_private_key_bytes(priv_pem, "supersecret123")
+    return priv_pem, pub_pem, priv_key, pub_key
+
+
 def test_keypair_password_too_short():
     with pytest.raises(ValueError, match="minimal 8 karakter"):
         generate_keypair_bytes("short")
 
 
-def test_encrypt_decrypt_roundtrip():
-    priv_pem, pub_pem = generate_keypair_bytes("supersecret123")
-    pub_key = load_public_key_bytes(pub_pem)
-    priv_key = load_private_key_bytes(priv_pem, "supersecret123")
+def test_encrypt_decrypt_roundtrip(sample_keypair):
+    _, _, priv_key, pub_key = sample_keypair
 
     encrypted = encrypt_pdf_bytes(SAMPLE_PDF, "doc.pdf", pub_key)
     assert encrypted.startswith(MAGIC)
@@ -44,9 +62,46 @@ def test_encrypt_decrypt_roundtrip():
     assert decrypted == SAMPLE_PDF
 
 
-def test_reject_invalid_pdf_and_wrong_password():
-    priv_pem, pub_pem = generate_keypair_bytes("supersecret123")
-    pub_key = load_public_key_bytes(pub_pem)
+@pytest.mark.parametrize(
+    ("raw_data", "original_name", "expected_restored"),
+    [
+        (SAMPLE_DOCX, "laporan.docx", "laporan.docx"),
+        (SAMPLE_PNG, "diagram.png", "diagram.png"),
+        (SAMPLE_JPG, "foto_kamera.jpg", "foto_kamera.jpg"),
+        (SAMPLE_WEBP, "poster.webp", "poster.webp"),
+        (SAMPLE_SVG, "ikon.svg", "ikon.svg"),
+        (SAMPLE_TXT, "catatan.txt", "catatan.txt"),
+        (b"binary-content", "README", "README"),
+        (SAMPLE_DOCX, "Laporan — Keuangan 2026.xlsx", "Laporan — Keuangan 2026.xlsx"),
+        (SAMPLE_TXT, "../../etc/passwd.txt", "passwd.txt"),
+    ],
+)
+def test_encrypt_decrypt_any_file_roundtrip(sample_keypair, raw_data, original_name, expected_restored):
+    _, _, priv_key, pub_key = sample_keypair
+
+    encrypted = encrypt_file_bytes(raw_data, original_name, pub_key)
+    assert encrypted.startswith(MAGIC_FILE)
+    # Original filename must not appear in plaintext inside encrypted blob
+    assert expected_restored.encode("utf-8") not in encrypted
+
+    decrypted, restored_name = decrypt_file_bytes(encrypted, "output.rsaenc", priv_key)
+    assert decrypted == raw_data
+    assert restored_name == expected_restored
+
+
+def test_decrypt_file_supports_legacy_rsapdf(sample_keypair):
+    _, _, priv_key, pub_key = sample_keypair
+
+    legacy_blob = encrypt_pdf_bytes(SAMPLE_PDF, "arsip.pdf", pub_key)
+    assert legacy_blob.startswith(MAGIC)
+
+    decrypted, restored_name = decrypt_file_bytes(legacy_blob, "arsip.rsapdf", priv_key)
+    assert decrypted == SAMPLE_PDF
+    assert restored_name == "arsip_decrypted.pdf"
+
+
+def test_reject_invalid_files_and_wrong_password(sample_keypair):
+    priv_pem, _, _, pub_key = sample_keypair
 
     with pytest.raises(ValueError, match="Signature PDF tidak valid"):
         encrypt_pdf_bytes(b"NOT_A_PDF", "fake.pdf", pub_key)
@@ -54,20 +109,28 @@ def test_reject_invalid_pdf_and_wrong_password():
     with pytest.raises(ValueError, match="maksimal 10 MB"):
         encrypt_pdf_bytes(b"%PDF-" + b"x" * MAX_FILE_SIZE, "big.pdf", pub_key)
 
+    with pytest.raises(ValueError, match="lebih dari 0"):
+        encrypt_file_bytes(b"", "empty.txt", pub_key)
+
+    with pytest.raises(ValueError, match="maksimal 10 MB"):
+        encrypt_file_bytes(b"x" * (MAX_FILE_SIZE + 1), "big.bin", pub_key)
+
     with pytest.raises(ValueError, match="Password salah"):
         load_private_key_bytes(priv_pem, "wrongpass")
 
 
-def test_tampered_ciphertext_fails():
-    priv_pem, pub_pem = generate_keypair_bytes("supersecret123")
-    pub_key = load_public_key_bytes(pub_pem)
-    priv_key = load_private_key_bytes(priv_pem, "supersecret123")
+def test_tampered_ciphertext_fails(sample_keypair):
+    _, _, priv_key, pub_key = sample_keypair
 
-    encrypted = bytearray(encrypt_pdf_bytes(SAMPLE_PDF, "doc.pdf", pub_key))
-    encrypted[-1] ^= 0xFF
-
+    encrypted_pdf = bytearray(encrypt_pdf_bytes(SAMPLE_PDF, "doc.pdf", pub_key))
+    encrypted_pdf[-1] ^= 0xFF
     with pytest.raises(ValueError, match="Dekripsi gagal"):
-        decrypt_pdf_bytes(bytes(encrypted), "doc.rsapdf", priv_key)
+        decrypt_pdf_bytes(bytes(encrypted_pdf), "doc.rsapdf", priv_key)
+
+    encrypted_any = bytearray(encrypt_file_bytes(SAMPLE_PNG, "foto.png", pub_key))
+    encrypted_any[-1] ^= 0xFF
+    with pytest.raises(ValueError, match="Dekripsi gagal"):
+        decrypt_file_bytes(bytes(encrypted_any), "foto.rsaenc", priv_key)
 
 
 def test_web_api_full_flow(temp_history_db):
@@ -77,70 +140,122 @@ def test_web_api_full_flow(temp_history_db):
     assert health.status_code == 200
     assert health.json() == {"status": "ok"}
 
+    index_res = client.get("/")
+    assert index_res.status_code == 200
+    assert "no-cache" in index_res.headers.get("cache-control", "")
+    assert "encrypt-result-panel" in index_res.text
+    assert "decrypt-result-panel" in index_res.text
+    assert "formats-card" in index_res.text
+
     # Generate keys
     gen_res = client.post("/api/keys/generate", data={"password": "webpassword123"})
     assert gen_res.status_code == 200
     keys = gen_res.json()
     assert "BEGIN ENCRYPTED PRIVATE KEY" in keys["private_pem"]
     assert "BEGIN PUBLIC KEY" in keys["public_pem"]
+    assert isinstance(keys["duration_ms"], (int, float)) and keys["duration_ms"] >= 0
 
-    # Encrypt PDF
+    # 1) Encrypt a non-PDF file (.docx) with Unicode filename
+    unicode_docx_name = "Laporan — 2026.docx"
     enc_res = client.post(
+        "/api/encrypt",
+        files={
+            "public_key": ("rsa_public.pem", keys["public_pem"].encode(), "application/x-pem-file"),
+            "file": (
+                unicode_docx_name,
+                SAMPLE_DOCX,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+        },
+    )
+    assert enc_res.status_code == 200
+    assert enc_res.content.startswith(MAGIC_FILE)
+    assert f"filename*=UTF-8''{quote('Laporan — 2026.rsaenc', safe='')}" in enc_res.headers["content-disposition"]
+    assert float(enc_res.headers["x-duration-ms"]) >= 0
+    assert enc_res.headers["x-format"] == "RSADOC03"
+    assert "AES-256-GCM" in enc_res.headers["x-algorithm"]
+
+    # 2) Decrypt .rsaenc and verify original filename + exact bytes restored
+    dec_res = client.post(
+        "/api/decrypt",
+        files={
+            "private_key": ("rsa_private.pem", keys["private_pem"].encode(), "application/x-pem-file"),
+            "cipher_file": ("Laporan — 2026.rsaenc", enc_res.content, "application/octet-stream"),
+        },
+        data={"password": "webpassword123"},
+    )
+    assert dec_res.status_code == 200
+    assert dec_res.content == SAMPLE_DOCX
+    assert f"filename*=UTF-8''{quote(unicode_docx_name, safe='')}" in dec_res.headers["content-disposition"]
+    assert float(dec_res.headers["x-duration-ms"]) >= 0
+    assert dec_res.headers["x-format"] == "RSADOC03"
+
+    # 3) Decrypt a legacy RSAPDF02 (.rsapdf) file via /api/decrypt
+    pub_key = load_public_key_bytes(keys["public_pem"].encode())
+    legacy_rsapdf = encrypt_pdf_bytes(SAMPLE_PDF, "lama.pdf", pub_key)
+    legacy_dec_res = client.post(
+        "/api/decrypt",
+        files={
+            "private_key": ("rsa_private.pem", keys["private_pem"].encode(), "application/x-pem-file"),
+            "cipher_file": ("lama.rsapdf", legacy_rsapdf, "application/octet-stream"),
+        },
+        data={"password": "webpassword123"},
+    )
+    assert legacy_dec_res.status_code == 200
+    assert legacy_dec_res.content == SAMPLE_PDF
+    assert legacy_dec_res.headers["content-type"].startswith("application/pdf")
+    assert 'filename="lama_decrypted.pdf"' in legacy_dec_res.headers["content-disposition"]
+    assert float(legacy_dec_res.headers["x-duration-ms"]) >= 0
+    assert legacy_dec_res.headers["x-format"] == "RSAPDF02"
+
+    # 4) Backward-compatible legacy field name `pdf_file` on /api/encrypt
+    enc_pdf_res = client.post(
         "/api/encrypt",
         files={
             "public_key": ("rsa_public.pem", keys["public_pem"].encode(), "application/x-pem-file"),
             "pdf_file": ("sample.pdf", SAMPLE_PDF, "application/pdf"),
         },
     )
-    assert enc_res.status_code == 200
-    assert enc_res.content.startswith(MAGIC)
+    assert enc_pdf_res.status_code == 200
+    assert enc_pdf_res.content.startswith(MAGIC_FILE)
 
-    # Decrypt .rsapdf
-    dec_res = client.post(
-        "/api/decrypt",
-        files={
-            "private_key": ("rsa_private.pem", keys["private_pem"].encode(), "application/x-pem-file"),
-            "cipher_file": ("sample.rsapdf", enc_res.content, "application/octet-stream"),
-        },
-        data={"password": "webpassword123"},
-    )
-    assert dec_res.status_code == 200
-    assert dec_res.content == SAMPLE_PDF
-
-    # History check & clear
+    # 5) History & stats check
     hist_res = client.get("/api/history")
     assert hist_res.status_code == 200
-    items = hist_res.json()["items"]
-    assert len(items) == 3
+    payload = hist_res.json()
+    items = payload["items"]
+    stats = payload["stats"]
+    assert len(items) == 5
+    assert stats == {"total": 5, "encrypt_ok": 2, "decrypt_ok": 2}
 
-    # Latest is Dekripsi PDF, then Enkripsi PDF, then Generate Key
-    dec_item, enc_item, gen_item = items[0], items[1], items[2]
+    # Check recorded details for .docx encrypt & decrypt
+    enc_docx_item = next(i for i in items if i["action"] == "Enkripsi File" and i["filename"] == unicode_docx_name)
+    dec_docx_item = next(i for i in items if i["action"] == "Dekripsi File" and i["filename"] == "Laporan — 2026.rsaenc")
+    legacy_dec_item = next(i for i in items if i["action"] == "Dekripsi File" and i["filename"] == "lama.rsapdf")
 
-    assert enc_item["action"] == "Enkripsi PDF"
-    assert enc_item["details"]["input_size"] == len(SAMPLE_PDF)
-    assert enc_item["details"]["output_size"] == len(enc_res.content)
-    assert enc_item["details"]["size_diff"] == 422
-    assert enc_item["details"]["wrapped_key_bytes"] == 384
-    assert len(enc_item["details"]["nonce_hex"]) == 24
-    assert len(enc_item["details"]["steps"]) == 4
+    assert enc_docx_item["details"]["format"] == "RSADOC03"
+    assert enc_docx_item["details"]["file_type"] == ".docx"
+    assert enc_docx_item["details"]["wrapped_key_bytes"] == 384
+    assert len(enc_docx_item["details"]["nonce_hex"]) == 24
+    assert enc_docx_item["details"]["metadata_bytes"] > 0
+    assert enc_docx_item["details"]["duration_ms"] == float(enc_res.headers["x-duration-ms"])
 
-    assert dec_item["action"] == "Dekripsi PDF"
-    assert dec_item["details"]["input_size"] == len(enc_res.content)
-    assert dec_item["details"]["output_size"] == len(SAMPLE_PDF)
-    assert dec_item["details"]["size_diff"] == -422
-    assert dec_item["details"]["nonce_hex"] == enc_item["details"]["nonce_hex"]
-    assert "Terverifikasi" in dec_item["details"]["integrity"]
+    assert dec_docx_item["details"]["format"] == "RSADOC03"
+    assert dec_docx_item["details"]["output_filename"] == unicode_docx_name
+    assert dec_docx_item["details"]["nonce_hex"] == enc_docx_item["details"]["nonce_hex"]
+    assert "Terverifikasi" in dec_docx_item["details"]["integrity"]
+    assert dec_docx_item["details"]["duration_ms"] == float(dec_res.headers["x-duration-ms"])
 
-    assert gen_item["action"] == "Generate Key"
-    assert gen_item["details"]["rsa_key_bits"] == 3072
+    assert legacy_dec_item["details"]["format"] == "RSAPDF02"
+    assert legacy_dec_item["details"]["output_filename"] == "lama_decrypted.pdf"
     assert "webpassword123" not in str(items)
 
-    # Failed decrypt records error detail without leaking password
+    # 6) Failed decrypt records error detail without leaking password
     fail_res = client.post(
         "/api/decrypt",
         files={
             "private_key": ("rsa_private.pem", keys["private_pem"].encode(), "application/x-pem-file"),
-            "cipher_file": ("sample.rsapdf", enc_res.content, "application/octet-stream"),
+            "cipher_file": ("Laporan — 2026.rsaenc", enc_res.content, "application/octet-stream"),
         },
         data={"password": "wrongpassword999"},
     )
@@ -173,8 +288,10 @@ def test_history_legacy_db_migration(tmp_path, monkeypatch):
     assert len(items) == 1
     assert items[0]["filename"] == "old.pdf"
     assert items[0]["details"] is None
+    assert history_mod.get_stats() == {"total": 1, "encrypt_ok": 1, "decrypt_ok": 0}
 
-    history_mod.add("Enkripsi PDF", "new.pdf", "Berhasil", details={"input_size": 100, "output_size": 522})
+    history_mod.add("Enkripsi File", "new.docx", "Berhasil", details={"input_size": 100, "output_size": 560})
     updated = history_mod.get_all()
     assert len(updated) == 2
-    assert updated[0]["details"]["output_size"] == 522
+    assert updated[0]["details"]["output_size"] == 560
+    assert history_mod.get_stats() == {"total": 2, "encrypt_ok": 2, "decrypt_ok": 0}
