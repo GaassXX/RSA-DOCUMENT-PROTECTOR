@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 import history
+import report_exporter
 from crypto_engine import (
     MAX_CIPHER_OVERHEAD,
     MAX_FILE_SIZE,
@@ -78,7 +80,7 @@ def api_generate_keys(password: str = Form(...)) -> JSONResponse:
     started = time.perf_counter()
     try:
         private_pem, public_pem = generate_keypair_bytes(password)
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
         history.add(
             "Generate Key",
             "rsa_private.pem / rsa_public.pem",
@@ -108,7 +110,7 @@ def api_generate_keys(password: str = Form(...)) -> JSONResponse:
             }
         )
     except ValueError as exc:
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
         history.add(
             "Generate Key",
             "-",
@@ -130,7 +132,9 @@ async def api_encrypt_file(
         raise HTTPException(status_code=400, detail="File yang akan dienkripsi wajib dipilih.")
 
     file_name = sanitize_filename(target_upload.filename, fallback="document")
+    upload_at = report_exporter.format_timestamp_ms(datetime.now())
     started = time.perf_counter()
+    process_start_at = upload_at
     raw_bytes = b""
     try:
         pub_bytes = await _read_upload_limited(
@@ -139,15 +143,22 @@ async def api_encrypt_file(
         raw_bytes = await _read_upload_limited(
             target_upload, MAX_FILE_SIZE, "Ukuran file harus lebih dari 0 dan maksimal 10 MB."
         )
+        process_start_at = report_exporter.format_timestamp_ms(datetime.now())
 
         def _do_encrypt() -> tuple[bytes, dict[str, Any]]:
             key = load_public_key_bytes(pub_bytes)
             return encrypt_file_with_details(raw_bytes, file_name, key)
 
         encrypted, details = await run_in_threadpool(_do_encrypt)
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        process_end_at = report_exporter.format_timestamp_ms(datetime.now())
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
         out_name = make_encrypted_filename(file_name)
+        norm_ext = report_exporter.normalize_extension(details.get("file_type"), fallback_filename=file_name)
         details["output_filename"] = out_name
+        details["file_category"] = report_exporter.classify_file_category(norm_ext)
+        details["upload_at"] = upload_at
+        details["process_start_at"] = process_start_at
+        details["process_end_at"] = process_end_at
         details["duration_ms"] = duration_ms
         await run_in_threadpool(history.add, "Enkripsi File", file_name, "Berhasil", details)
         return Response(
@@ -163,8 +174,18 @@ async def api_encrypt_file(
             },
         )
     except ValueError as exc:
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
-        fail_details: dict[str, Any] = {"error": str(exc), "duration_ms": duration_ms}
+        process_end_at = report_exporter.format_timestamp_ms(datetime.now())
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        norm_ext = report_exporter.normalize_extension(None, fallback_filename=file_name)
+        fail_details: dict[str, Any] = {
+            "error": str(exc),
+            "file_type": norm_ext,
+            "file_category": report_exporter.classify_file_category(norm_ext),
+            "upload_at": upload_at,
+            "process_start_at": process_start_at,
+            "process_end_at": process_end_at,
+            "duration_ms": duration_ms,
+        }
         if raw_bytes:
             fail_details["input_size"] = len(raw_bytes)
         await run_in_threadpool(history.add, "Enkripsi File", file_name, "Gagal", fail_details)
@@ -179,7 +200,9 @@ async def api_decrypt_file(
 ) -> Response:
     """Decrypt an uploaded .rsaenc (RSADOC03) or legacy .rsapdf (RSAPDF02) file."""
     cipher_name = sanitize_filename(cipher_file.filename, fallback="document.rsaenc")
+    upload_at = report_exporter.format_timestamp_ms(datetime.now())
     started = time.perf_counter()
+    process_start_at = upload_at
     cipher_bytes = b""
     try:
         priv_bytes = await _read_upload_limited(
@@ -190,14 +213,21 @@ async def api_decrypt_file(
             MAX_FILE_SIZE + MAX_CIPHER_OVERHEAD,
             "File terenkripsi melewati batas wajar.",
         )
+        process_start_at = report_exporter.format_timestamp_ms(datetime.now())
 
         def _do_decrypt() -> tuple[bytes, str, dict[str, Any]]:
             key = load_private_key_bytes(priv_bytes, password)
             return decrypt_file_with_details(cipher_bytes, cipher_name, key)
 
         decrypted, restored_name, details = await run_in_threadpool(_do_decrypt)
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        process_end_at = report_exporter.format_timestamp_ms(datetime.now())
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        norm_ext = report_exporter.normalize_extension(details.get("file_type"), fallback_filename=restored_name)
         details["output_filename"] = restored_name
+        details["file_category"] = report_exporter.classify_file_category(norm_ext)
+        details["upload_at"] = upload_at
+        details["process_start_at"] = process_start_at
+        details["process_end_at"] = process_end_at
         details["duration_ms"] = duration_ms
         await run_in_threadpool(history.add, "Dekripsi File", cipher_name, "Berhasil", details)
         return Response(
@@ -213,18 +243,96 @@ async def api_decrypt_file(
             },
         )
     except ValueError as exc:
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
-        fail_details: dict[str, Any] = {"error": str(exc), "duration_ms": duration_ms}
+        process_end_at = report_exporter.format_timestamp_ms(datetime.now())
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        norm_ext = report_exporter.normalize_extension(None, fallback_filename=cipher_name)
+        fail_details: dict[str, Any] = {
+            "error": str(exc),
+            "file_type": norm_ext,
+            "file_category": report_exporter.classify_file_category(norm_ext),
+            "upload_at": upload_at,
+            "process_start_at": process_start_at,
+            "process_end_at": process_end_at,
+            "duration_ms": duration_ms,
+        }
         if cipher_bytes:
             fail_details["input_size"] = len(cipher_bytes)
         await run_in_threadpool(history.add, "Dekripsi File", cipher_name, "Gagal", fail_details)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _build_filtered_report(
+    q: str = "",
+    status: str = "",
+    operation: str = "",
+) -> tuple[list[dict[str, Any]], dict[str, Any], str]:
+    """Build filtered report rows and summary or raise 400 when no matching file records exist."""
+    all_items = history.get_all(limit=None)
+    rows = report_exporter.build_report_rows(
+        all_items,
+        query=q,
+        status_filter=status,
+        operation_filter=operation,
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=400,
+            detail="Belum ada data riwayat enkripsi atau dekripsi yang cocok untuk dibuat laporan.",
+        )
+    summary = report_exporter.build_report_summary(rows, operation_filter=operation)
+    notes: list[str] = []
+    if operation in {"Enkripsi", "Dekripsi"}:
+        notes.append(f"Operasi={operation}")
+    if status in {"Berhasil", "Gagal"}:
+        notes.append(f"Status={status}")
+    if q.strip():
+        notes.append(f'Pencarian="{q.strip()}"')
+    return rows, summary, ", ".join(notes)
+
+
 @app.get("/api/history")
-def api_get_history() -> dict[str, Any]:
-    """Return recorded activity history and aggregate statistics."""
-    return {"items": history.get_all(), "stats": history.get_stats()}
+def api_get_history(q: str = "", status: str = "", operation: str = "") -> dict[str, Any]:
+    """Return recorded activity history, aggregate statistics, and report conclusion summary."""
+    items = history.get_all()
+    all_items = history.get_all(limit=None)
+    report_rows = report_exporter.build_report_rows(
+        all_items,
+        query=q,
+        status_filter=status,
+        operation_filter=operation,
+    )
+    report_summary = report_exporter.build_report_summary(report_rows, operation_filter=operation)
+    return {
+        "items": items,
+        "stats": history.get_stats(),
+        "report_summary": report_summary,
+    }
+
+
+@app.get("/api/history/export/pdf")
+def api_export_history_pdf(q: str = "", status: str = "", operation: str = "") -> Response:
+    """Export file encryption/decryption history report with conclusion as A4 Landscape PDF."""
+    rows, summary, filter_note = _build_filtered_report(q=q, status=status, operation=operation)
+    pdf_bytes = report_exporter.generate_pdf_report(rows, summary, filter_note=filter_note)
+    out_name = f"{summary['slug_prefix']}_{summary['report_id']}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": _build_content_disposition(out_name)},
+    )
+
+
+@app.get("/api/history/export/excel")
+def api_export_history_excel(q: str = "", status: str = "", operation: str = "") -> Response:
+    """Export file encryption/decryption history report with conclusion as .xlsx Excel."""
+    rows, summary, filter_note = _build_filtered_report(q=q, status=status, operation=operation)
+    xlsx_bytes = report_exporter.generate_excel_report(rows, summary, filter_note=filter_note)
+    out_name = f"{summary['slug_prefix']}_{summary['report_id']}.xlsx"
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": _build_content_disposition(out_name)},
+    )
 
 
 @app.delete("/api/history")

@@ -61,12 +61,18 @@ def _parse_details(raw: str | None) -> dict[str, Any] | None:
         return None
 
 
-def get_all() -> list[dict[str, Any]]:
-    """Return the latest 100 activity records."""
+def get_all(limit: int | None = 100) -> list[dict[str, Any]]:
+    """Return the latest activity records (or all records when limit is None)."""
     with closing(connect()) as conn:
-        rows = conn.execute(
-            "SELECT id, at, action, filename, status, details FROM activity ORDER BY id DESC LIMIT 100"
-        ).fetchall()
+        if limit is None:
+            rows = conn.execute(
+                "SELECT id, at, action, filename, status, details FROM activity ORDER BY id DESC"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, at, action, filename, status, details FROM activity ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
     return [
         {
             "id": row[0],

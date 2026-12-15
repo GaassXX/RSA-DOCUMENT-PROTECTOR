@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RSA Document Protector — Web Edition</title>
-  <link rel="stylesheet" href="/styles.css?v=1.7" />
+  <link rel="stylesheet" href="/styles.css?v=1.10" />
 </head>
 
 <body>
@@ -421,16 +421,33 @@
             <div class="card">
               <div class="history-header">
                 <div>
-                  <h3>Riwayat Aktivitas</h3>
-                  <p class="card-desc">Log operasi kriptografi disimpan secara lokal di database SQLite server.</p>
+                  <h3>Riwayat Aktivitas &amp; Laporan Hasil</h3>
+                  <p class="card-desc">
+                    Log operasi kriptografi lokal lengkap dengan kesimpulan otomatis serta unduhan laporan
+                    <strong>PDF</strong> &amp; <strong>Excel</strong> (12 kolom).
+                  </p>
                 </div>
                 <div class="history-actions">
                   <input type="search" id="history-filter" class="search-input"
-                    placeholder="Cari file atau aktivitas..." aria-label="Filter riwayat" />
+                    placeholder="Cari file, format, kategori..." aria-label="Filter riwayat" />
+                  <select id="history-op-filter" class="filter-select" aria-label="Filter operasi">
+                    <option value="">Semua Proses</option>
+                    <option value="Enkripsi">Enkripsi Saja</option>
+                    <option value="Dekripsi">Dekripsi Saja</option>
+                  </select>
+                  <select id="history-status-filter" class="filter-select" aria-label="Filter status">
+                    <option value="">Semua Status</option>
+                    <option value="Berhasil">Berhasil Saja</option>
+                    <option value="Gagal">Gagal Saja</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-export-pdf">Unduh PDF</button>
+                  <button type="button" class="btn btn-emerald btn-sm" id="btn-export-excel">Unduh Excel</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-history">Refresh</button>
                   <button type="button" class="btn btn-danger btn-sm" id="btn-clear-history">Hapus Riwayat</button>
                 </div>
               </div>
+
+              <div id="history-report-panel" class="report-summary-panel hidden" aria-live="polite"></div>
 
               <div class="table-wrap">
                 <table>
@@ -486,7 +503,7 @@
     </div>
   </div>
 
-  <script src="/app.js?v=1.7"></script>
+  <script src="/app.js?v=1.9"></script>
 </body>
 
 </html>

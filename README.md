@@ -14,7 +14,7 @@ Aplikasi web untuk enkripsi dan dekripsi **semua jenis & format file** — dokum
 - **Enkripsi Semua Jenis File (`RSADOC03`)**: Mengenkripsi file apa pun pada level biner (maksimal **10 MB**) — mulai dari dokumen kantor, semua format gambar (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.svg`, `.bmp`, `.tiff`, `.heic`, `.ico`), arsip, media, hingga file tanpa ekstensi — menjadi file `.rsaenc` melalui area upload *drag-and-drop*. Nama dan ekstensi file asli ikut dienkripsi di dalam payload.
 - **Dekripsi Otomatis (`.rsaenc` & `.rsapdf`)**: Memulihkan file `.rsaenc` (`RSADOC03`) kembali ke nama & ekstensi aslinya secara otomatis, sekaligus tetap kompatibel mendekripsi file `.rsapdf` (`RSAPDF02`) lama dengan verifikasi integritas GCM + AAD.
 - **Waktu Pemrosesan & Ringkasan Hasil Langsung**: Menampilkan waktu pemrosesan (`ms` / `detik`) dan perubahan ukuran file secara langsung pada halaman Enkripsi File, Dekripsi File, Generate Key, maupun detail Riwayat Aktivitas.
-- **Riwayat Aktivitas & Statistik**: Mencatat riwayat aktivitas secara lokal di SQLite (`data/history.db`), dilengkapi detail proses kriptografi, filter pencarian, dan statistik di Beranda.
+- **Riwayat Aktivitas, Kesimpulan & Laporan PDF/Excel**: Mencatat riwayat aktivitas secara lokal di SQLite (`data/history.db`), menyajikan kesimpulan performa otomatis, serta mendukung unduhan laporan **PDF (A4 Landscape)** dan **Excel (`.xlsx`)** berisi 12 kolom (`No`, `Nama File`, `Format`, `Kategori`, `Ukuran`, `Enkripsi / Dekripsi`, `Ukuran Hasil`, `Waktu Upload`, `Waktu Proses`, `Selesai Proses`, `Durasi`, `Status`) beserta kesimpulan.
 - **API Dokumentasi Otomatis**: Endpoint REST tersedia beserta dokumentasi interaktif Swagger UI di `/docs`.
 
 ---
@@ -72,6 +72,7 @@ kriptografi/
 ├── app.py                  # Server FastAPI & endpoint REST API
 ├── crypto_engine.py        # Engine kriptografi RSA-3072 OAEP + AES-256-GCM (RSADOC03 & RSAPDF02)
 ├── history.py              # Penyimpanan riwayat aktivitas & statistik berbasis SQLite
+├── report_exporter.py      # Generator kesimpulan otomatis serta ekspor laporan PDF & Excel (12 kolom)
 ├── pytest.ini              # Konfigurasi pythonpath untuk pytest
 ├── requirements.txt        # Daftar dependensi Python
 ├── static/                 # Frontend (HTML, CSS, JS murni)
@@ -142,7 +143,9 @@ Pengujian mencakup:
 | `POST` | `/api/keys/generate` | Membuat pasangan kunci RSA-3072 (`password` form field) |
 | `POST` | `/api/encrypt` | Mengenkripsi file apa pun (`file` atau `pdf_file`) menggunakan `public_key` (`.pem`) ke `.rsaenc` |
 | `POST` | `/api/decrypt` | Mendekripsi `.rsaenc` atau `.rsapdf` menggunakan `private_key` (`.pem`) & `password` |
-| `GET` | `/api/history` | Mengambil maksimal 100 riwayat aktivitas terbaru & statistik total |
+| `GET` | `/api/history` | Mengambil maksimal 100 riwayat aktivitas terbaru, statistik total, & ringkasan kesimpulan |
+| `GET` | `/api/history/export/pdf` | Mengunduh laporan hasil riwayat (12 kolom + kesimpulan) dalam format PDF (`.pdf`) |
+| `GET` | `/api/history/export/excel` | Mengunduh laporan hasil riwayat (12 kolom + kesimpulan) dalam format Excel (`.xlsx`) |
 | `DELETE` | `/api/history` | Menghapus seluruh riwayat aktivitas |
 
 ---

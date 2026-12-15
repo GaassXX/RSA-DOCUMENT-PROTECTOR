@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 import app as web_app
+import report_exporter
 from crypto_engine import (
     MAGIC,
     MAGIC_FILE,
@@ -235,16 +238,31 @@ def test_web_api_full_flow(temp_history_db):
 
     assert enc_docx_item["details"]["format"] == "RSADOC03"
     assert enc_docx_item["details"]["file_type"] == ".docx"
+    assert enc_docx_item["details"]["file_category"] == "Dokumen"
+    assert enc_docx_item["details"]["upload_at"]
+    assert enc_docx_item["details"]["process_start_at"]
+    assert enc_docx_item["details"]["process_end_at"]
     assert enc_docx_item["details"]["wrapped_key_bytes"] == 384
     assert len(enc_docx_item["details"]["nonce_hex"]) == 24
     assert enc_docx_item["details"]["metadata_bytes"] > 0
     assert enc_docx_item["details"]["duration_ms"] == float(enc_res.headers["x-duration-ms"])
 
     assert dec_docx_item["details"]["format"] == "RSADOC03"
+    assert dec_docx_item["details"]["file_category"] == "Dokumen"
+    assert dec_docx_item["details"]["upload_at"]
+    assert dec_docx_item["details"]["process_start_at"]
+    assert dec_docx_item["details"]["process_end_at"]
     assert dec_docx_item["details"]["output_filename"] == unicode_docx_name
     assert dec_docx_item["details"]["nonce_hex"] == enc_docx_item["details"]["nonce_hex"]
     assert "Terverifikasi" in dec_docx_item["details"]["integrity"]
     assert dec_docx_item["details"]["duration_ms"] == float(dec_res.headers["x-duration-ms"])
+
+    report_summary = payload["report_summary"]
+    assert report_summary["total_processes"] == 4
+    assert report_summary["success_count"] == 4
+    assert report_summary["success_rate"] == 100.0
+    assert "RSA-3072" in report_summary["conclusion_paragraph"]
+    assert len(report_summary["conclusion_points"]) >= 3
 
     assert legacy_dec_item["details"]["format"] == "RSAPDF02"
     assert legacy_dec_item["details"]["output_filename"] == "lama_decrypted.pdf"
@@ -265,9 +283,61 @@ def test_web_api_full_flow(temp_history_db):
     assert "Password salah" in latest["details"]["error"]
     assert "wrongpassword999" not in str(latest)
 
+    # 7) Export PDF & Excel reports (all 12 columns + automatic conclusion)
+    pdf_res = client.get("/api/history/export/pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["content-type"].startswith("application/pdf")
+    assert pdf_res.content.startswith(b"%PDF-")
+    assert len(pdf_res.content) > 1000
+    assert "laporan_riwayat_" in pdf_res.headers["content-disposition"]
+
+    dec_pdf_res = client.get("/api/history/export/pdf?operation=Dekripsi&status=Berhasil")
+    assert dec_pdf_res.status_code == 200
+    assert "laporan_dekripsi_" in dec_pdf_res.headers["content-disposition"]
+
+    excel_res = client.get("/api/history/export/excel")
+    assert excel_res.status_code == 200
+    assert (
+        excel_res.headers["content-type"]
+        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    wb = load_workbook(BytesIO(excel_res.content))
+    ws = wb["Laporan Riwayat"]
+    headers = [ws.cell(row=12, column=col).value for col in range(1, 13)]
+    assert headers == report_exporter.REPORT_COLUMNS
+
+    # 5 file operations recorded (2 encrypts + 2 decrypts + 1 failed decrypt); Generate Key excluded
+    assert ws.cell(row=13, column=1).value == "01"
+    assert ws.cell(row=13, column=2).value == unicode_docx_name
+    assert ws.cell(row=13, column=3).value == "DOCX"
+    assert ws.cell(row=13, column=4).value == "Dokumen"
+    assert ws.cell(row=13, column=6).value == "Enkripsi"
+    assert ws.cell(row=13, column=12).value == "Berhasil"
+    assert ws.cell(row=17, column=12).value == "Gagal"
+
+    all_sheet_text = "\n".join(
+        str(ws.cell(row=r, column=1).value or "") for r in range(1, ws.max_row + 1)
+    )
+    assert "1. Detail per file" in all_sheet_text
+    assert "2. Kesimpulan & Analisis" in all_sheet_text
+    assert "RSA-3072" in all_sheet_text
+
+    # Filtered export (?status=Gagal) returns only the 1 failed process
+    fail_only_excel = client.get("/api/history/export/excel?status=Gagal")
+    assert fail_only_excel.status_code == 200
+    wb_fail = load_workbook(BytesIO(fail_only_excel.content))
+    ws_fail = wb_fail["Laporan Riwayat"]
+    assert ws_fail.cell(row=13, column=1).value == "01"
+    assert ws_fail.cell(row=13, column=12).value == "Gagal"
+
     del_res = client.delete("/api/history")
     assert del_res.status_code == 200
     assert client.get("/api/history").json()["items"] == []
+
+    # Empty history export returns 400 with clear message
+    empty_pdf = client.get("/api/history/export/pdf")
+    assert empty_pdf.status_code == 400
+    assert "Belum ada data riwayat" in empty_pdf.json()["detail"]
 
 
 def test_history_legacy_db_migration(tmp_path, monkeypatch):
@@ -295,3 +365,14 @@ def test_history_legacy_db_migration(tmp_path, monkeypatch):
     assert len(updated) == 2
     assert updated[0]["details"]["output_size"] == 560
     assert history_mod.get_stats() == {"total": 2, "encrypt_ok": 2, "decrypt_ok": 0}
+
+    # Legacy records without upload_at/process_start_at still build and export PDF & Excel cleanly
+    rows = report_exporter.build_report_rows(updated)
+    assert len(rows) == 2
+    assert rows[0]["filename_display"] == "old.pdf"
+    assert rows[0]["file_format"] == "PDF"
+    assert rows[0]["category"] == "Dokumen"
+    assert rows[0]["upload_at"] == "2026-01-01 10:00:00.000"
+    summary = report_exporter.build_report_summary(rows)
+    assert report_exporter.generate_pdf_report(rows, summary).startswith(b"%PDF-")
+    assert len(report_exporter.generate_excel_report(rows, summary)) > 1000

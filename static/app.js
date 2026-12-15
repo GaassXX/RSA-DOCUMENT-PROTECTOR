@@ -247,10 +247,10 @@ function parseFilename(disposition, fallback) {
 function formatDuration(ms) {
   const num = Number(ms);
   if (!Number.isFinite(num) || num < 0) return "-";
-  if (num >= 1000) {
-    return `${(num / 1000).toFixed(2)} dtk (${num.toFixed(1)} ms)`;
+  if (num >= 60000) {
+    return `${(num / 1000).toFixed(2)} s`;
   }
-  return `${num.toFixed(1)} ms`;
+  return `${num.toFixed(2)} ms`;
 }
 
 function parseNumericHeader(headers, name, fallback) {
@@ -622,11 +622,23 @@ function renderHistoryDetailContent(item) {
   if (details.file_type) {
     metaItems.push(buildDetailItem("Tipe File Asli", `<code>${escapeHtml(details.file_type)}</code>`));
   }
+  if (details.file_category) {
+    metaItems.push(buildDetailItem("Kategori File", escapeHtml(details.file_category)));
+  }
   if (!hasSizeFlow && typeof details.input_size === "number") {
     metaItems.push(buildDetailItem("Ukuran Input", escapeHtml(formatSizeWithBytes(details.input_size))));
   }
   if (!hasSizeFlow && typeof details.output_size === "number") {
     metaItems.push(buildDetailItem("Total Ukuran Output", escapeHtml(formatSizeWithBytes(details.output_size))));
+  }
+  if (details.upload_at) {
+    metaItems.push(buildDetailItem("Waktu Upload", `<code>${escapeHtml(details.upload_at)}</code>`));
+  }
+  if (details.process_start_at) {
+    metaItems.push(buildDetailItem("Waktu Proses", `<code>${escapeHtml(details.process_start_at)}</code>`));
+  }
+  if (details.process_end_at) {
+    metaItems.push(buildDetailItem("Selesai Proses", `<code>${escapeHtml(details.process_end_at)}</code>`));
   }
   if (typeof details.duration_ms === "number") {
     metaItems.push(buildDetailItem("Durasi Proses", escapeHtml(formatDuration(details.duration_ms))));
@@ -725,42 +737,198 @@ document.getElementById("history-tbody").addEventListener("click", (e) => {
   applyHistoryFilter();
 });
 
+function renderReportSummary(summary) {
+  const panel = document.getElementById("history-report-panel");
+  if (!panel) return;
+  if (!summary || !summary.total_processes) {
+    panel.classList.add("hidden");
+    panel.innerHTML = "";
+    return;
+  }
+
+  const allOk = summary.fail_count === 0;
+  const pointsHtml = Array.isArray(summary.conclusion_points)
+    ? summary.conclusion_points.map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")
+    : "";
+
+  panel.innerHTML = `
+    <div class="report-dark-banner">
+      <div>
+        <div class="report-banner-overline">RSA DOCUMENT PROTECTOR / LAPORAN ANALISIS</div>
+        <div class="report-summary-title">${escapeHtml(summary.report_title || "Laporan Enkripsi & Dekripsi")}</div>
+      </div>
+      <div class="report-banner-meta">
+        <div><strong>Report ID:</strong> ${escapeHtml(summary.report_id || "-")}</div>
+        <div><strong>Aktivitas dimulai:</strong> ${escapeHtml(summary.started_at || "-")}</div>
+        <div><strong>Algoritma:</strong> ${escapeHtml(summary.algorithm_label || "AES-256-GCM + RSA-3072 OAEP-SHA256")}</div>
+      </div>
+    </div>
+    <div class="report-body-inner">
+      <div class="report-callout ${allOk ? "" : "is-warn"}">
+        <div class="report-callout-head">${escapeHtml(summary.banner_headline || "")}</div>
+        <div class="report-callout-sub">${escapeHtml(summary.banner_subline || "")}</div>
+      </div>
+      <div class="report-kpi-grid">
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Jumlah file</span>
+          <strong class="report-kpi-value">${escapeHtml(summary.total_processes)}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Berhasil</span>
+          <strong class="report-kpi-value text-emerald">${escapeHtml(summary.success_count)}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Gagal</span>
+          <strong class="report-kpi-value">${escapeHtml(summary.fail_count)}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Total ukuran awal</span>
+          <strong class="report-kpi-value">${escapeHtml(summary.total_input_display || "-")}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Total ukuran hasil</span>
+          <strong class="report-kpi-value">${escapeHtml(summary.total_output_display || "-")}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Total waktu proses</span>
+          <strong class="report-kpi-value text-blue">${escapeHtml(summary.total_duration_display || "-")}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Rata-rata per file</span>
+          <strong class="report-kpi-value">${escapeHtml(summary.avg_duration_display || "-")}</strong>
+        </div>
+        <div class="report-kpi-card">
+          <span class="report-kpi-label">Throughput</span>
+          <strong class="report-kpi-value text-emerald">${escapeHtml(summary.throughput_display || "-")}</strong>
+        </div>
+      </div>
+      <div class="report-conclusion-box">
+        <div class="report-conclusion-heading">Kesimpulan &amp; Analisis Otomatis</div>
+        <p class="report-conclusion-text">${escapeHtml(summary.conclusion_paragraph || "")}</p>
+        ${pointsHtml ? `<ul class="report-conclusion-list">${pointsHtml}</ul>` : ""}
+      </div>
+    </div>
+  `;
+  panel.classList.remove("hidden");
+}
+
+function getActiveHistoryFilterParams() {
+  const query = document.getElementById("history-filter").value.trim();
+  const opSelect = document.getElementById("history-op-filter");
+  const statusSelect = document.getElementById("history-status-filter");
+  const operation = opSelect ? opSelect.value : "";
+  const status = statusSelect ? statusSelect.value : "";
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (operation) params.set("operation", operation);
+  if (status) params.set("status", status);
+  return { query, operation, status, qs: params.toString() };
+}
+
+async function refreshReportSummaryOnly() {
+  try {
+    const { qs } = getActiveHistoryFilterParams();
+    const res = await fetch(`/api/history${qs ? `?${qs}` : ""}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderReportSummary(data.report_summary);
+  } catch {
+    // Abaikan bila gagal memuat ulang ringkasan
+  }
+}
+
 async function loadHistory() {
   const tbody = document.getElementById("history-tbody");
   tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Memuat riwayat...</td></tr>';
 
   try {
-    const res = await fetch("/api/history");
+    const { qs } = getActiveHistoryFilterParams();
+    const res = await fetch(`/api/history${qs ? `?${qs}` : ""}`);
     const data = await res.json();
     cachedHistory = data.items || [];
+    renderReportSummary(data.report_summary);
 
     if (!cachedHistory.length) {
       tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Belum ada riwayat aktivitas.</td></tr>';
       return;
     }
 
-    applyHistoryFilter();
+    applyHistoryFilter(false);
   } catch {
+    renderReportSummary(null);
     tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Gagal memuat riwayat.</td></tr>';
   }
 }
 
-function applyHistoryFilter() {
-  const query = document.getElementById("history-filter").value.trim().toLowerCase();
-  if (!query) {
-    renderHistory(cachedHistory);
-    return;
-  }
-  const filtered = cachedHistory.filter(
-    (item) =>
-      String(item.action).toLowerCase().includes(query) ||
-      String(item.filename).toLowerCase().includes(query) ||
-      String(item.status).toLowerCase().includes(query)
-  );
+function applyHistoryFilter(refreshSummary = true) {
+  const { query, operation, status } = getActiveHistoryFilterParams();
+  const lowQuery = query.toLowerCase();
+
+  const filtered = cachedHistory.filter((item) => {
+    if (operation === "Enkripsi" && !String(item.action).startsWith("Enkripsi")) {
+      return false;
+    }
+    if (operation === "Dekripsi" && !String(item.action).startsWith("Dekripsi")) {
+      return false;
+    }
+    if (status && item.status !== status) {
+      return false;
+    }
+    if (!lowQuery) return true;
+    const details = item.details || {};
+    return (
+      String(item.action).toLowerCase().includes(lowQuery) ||
+      String(item.filename).toLowerCase().includes(lowQuery) ||
+      String(item.status).toLowerCase().includes(lowQuery) ||
+      String(details.file_type || "").toLowerCase().includes(lowQuery) ||
+      String(details.file_category || "").toLowerCase().includes(lowQuery) ||
+      String(details.output_filename || "").toLowerCase().includes(lowQuery)
+    );
+  });
   renderHistory(filtered);
+  if (refreshSummary) {
+    refreshReportSummaryOnly();
+  }
 }
 
-document.getElementById("history-filter").addEventListener("input", applyHistoryFilter);
+document.getElementById("history-filter").addEventListener("input", () => applyHistoryFilter(true));
+document.getElementById("history-op-filter").addEventListener("change", () => applyHistoryFilter(true));
+document.getElementById("history-status-filter").addEventListener("change", () => applyHistoryFilter(true));
+
+async function exportHistoryReport(kind) {
+  clearAlert();
+  const isPdf = kind === "pdf";
+  const btn = document.getElementById(isPdf ? "btn-export-pdf" : "btn-export-excel");
+  const defaultLabel = isPdf ? "Unduh PDF" : "Unduh Excel";
+  const loadingLabel = isPdf ? "Menyiapkan PDF..." : "Menyiapkan Excel...";
+  const fallbackName = isPdf ? "laporan_riwayat.pdf" : "laporan_riwayat.xlsx";
+
+  const { qs } = getActiveHistoryFilterParams();
+  const url = `/api/history/export/${kind}${qs ? `?${qs}` : ""}`;
+
+  setButtonLoading(btn, true, loadingLabel);
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(extractApiError(errData, `Gagal mengunduh laporan ${isPdf ? "PDF" : "Excel"}.`));
+    }
+    const blob = await res.blob();
+    const outName = parseFilename(res.headers.get("Content-Disposition"), fallbackName);
+    triggerDownload(blob, outName);
+    showAlert(
+      `Laporan ${isPdf ? "PDF" : "Excel"} berhasil diunduh (${outName}, ${formatFileSize(blob.size)}).`,
+      "success"
+    );
+  } catch (err) {
+    showAlert(err.message, "error");
+  } finally {
+    setButtonLoading(btn, false, defaultLabel);
+  }
+}
+
+document.getElementById("btn-export-pdf").addEventListener("click", () => exportHistoryReport("pdf"));
+document.getElementById("btn-export-excel").addEventListener("click", () => exportHistoryReport("excel"));
 
 function escapeHtml(value) {
   return String(value)
